@@ -1,6 +1,5 @@
 import { performance } from "node:perf_hooks";
 import { cpus, totalmem, platform, release } from "node:os";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -11,6 +10,7 @@ import {
   parseCanonical,
 } from "./core.mjs";
 import { scenario } from "./scenarios.mjs";
+import { atomicWriteFile } from "./outbox-store.mjs";
 const count = Number(process.argv[2] ?? 1000);
 if (![1000, 100000, 1000000].includes(count))
   throw new Error("Unsupported benchmark level");
@@ -69,6 +69,5 @@ const report = {
   ],
 };
 const out = fileURLToPath(new URL("../test-results/custody", import.meta.url));
-mkdirSync(out, { recursive: true });
-writeFileSync(resolve(out, "benchmark-" + count + ".json"), canonical(report));
+atomicWriteFile(resolve(out, "benchmark-" + count + ".json"), canonical(report));
 console.log(JSON.stringify(report));
