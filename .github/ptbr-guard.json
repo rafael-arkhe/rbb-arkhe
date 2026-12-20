@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0.0",
+  "docsLanguageIgnoreGlobs": [],
+  "governedDocGlobs": [],
+  "lexiconSourceExtensions": [
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".tsx",
+    ".jsx"
+  ],
+  "lexiconIgnoreGlobs": [],
+  "includeTestsInLexicon": true
+}
