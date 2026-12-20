@@ -30,7 +30,7 @@ try {
     process.stdout.write(canonical(result) + "\n");
   } else
     throw new Error(
-      "Usage: generate PACKAGE COUNT | trust-fixture TRUST | verify PACKAGE TRUST",
+      "Uso: generate PACOTE QUANTIDADE | trust-fixture CONFIANCA | verify PACOTE CONFIANCA",
     );
 } catch (error) {
   process.stderr.write(error.message + "\n");

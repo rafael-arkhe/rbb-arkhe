@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   canonical,
   parseCanonical,
@@ -145,4 +147,14 @@ test("custody: strict canonical parser and schemas reject ambiguity", () => {
   assert.throws(() => reconcile(s), /SCHEMA/);
   s.scope.extra = undefined;
   assert.throws(() => canonical(s));
+});
+test("custody: cli sem argumentos exibe mensagem de uso em pt-BR", () => {
+  const cliPath = fileURLToPath(new URL("../custody/cli.mjs", import.meta.url));
+  const res = spawnSync(process.execPath, [cliPath], { encoding: "utf8" });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /^Uso:/);
+  assert.equal(
+    res.stderr.trim(),
+    "Uso: generate PACOTE QUANTIDADE | trust-fixture CONFIANCA | verify PACOTE CONFIANCA",
+  );
 });

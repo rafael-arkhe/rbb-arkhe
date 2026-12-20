@@ -1,36 +1,36 @@
-# Execution evidence — 29 October 2026
+# Evidências de execução — 29 de outubro de 2026
 
-This directory contains synthetic test data only. `package.json` is an exported evidence package, not an npm dependency manifest. Public fixture keys are intentional.
+Este diretório contém apenas dados sintéticos de teste. `package.json` é um pacote de evidências exportado, não um manifesto de dependências npm. As chaves públicas de fixture são intencionais.
 
-## Verified in this execution
+## Verificado nesta execução
 
-| Check | Result |
+| Verificação | Resultado |
 |---|---|
-| Isolated directory initially without node_modules or Rust target | Dependencies installed with npm 10.9.9; Rust compiled from source |
-| Final full runner | Windows, Node 24.13.0, npm 10.9.9, Rust 1.96.0; passed |
-| Node suite | 25 passed: 10 existing, 14 custody unit/negative scenarios, 1 custody EVM integration |
-| Rust suite | 15 passed |
-| Independent Python reference vectors | Passed |
-| Clippy with warnings denied | Passed |
-| Local EVM execution | 100 test-token mint transfers; checkpoint event and storage checked |
-| Separate-process offline replay | Both hybrid signatures valid; complete single-batch MMR recomputed |
-| Actual alternate local EVM branch | Replacement hash detected; affected coverage insufficient |
-| Synthetic memory benchmark | 1000 movement records per source, 3000 total; three measurements after warmup |
+| Diretório isolado inicialmente sem `node_modules` nem `target` Rust | Dependências instaladas com npm 10.9.9; Rust compilado a partir do código-fonte |
+| Runner completo final | Windows, Node 24.13.0, npm 10.9.9, Rust 1.96.0; aprovado |
+| Suíte Node | 25 aprovados: 10 existentes, 14 cenários unitários/negativos de custódia, 1 integração EVM de custódia |
+| Suíte Rust | 15 aprovados |
+| Vetores de referência independentes em Python | Aprovado |
+| Clippy com avisos negados | Aprovado |
+| Execução EVM local | 100 transferências de cunhagem de token de teste; evento de checkpoint e armazenamento verificados |
+| Replay offline em processo separado | Ambas as assinaturas híbridas válidas; MMR completo de lote único recalculado |
+| Ramo EVM local alternativo real | Hash de substituição detectado; cobertura afetada insuficiente |
+| Benchmark sintético em memória | 1000 registros de movimento por fonte, 3000 no total; três medições após aquecimento |
 
-The initial fresh-directory Node suite also passed under Node 22.23.0 via npm exec. The final runner explicitly uses `node.exe` because an extensionless Node launcher supplied by npm exec could be resolved incorrectly by PowerShell for direct stages. No blank stage output was accepted as evidence for the pilot: the final exported files and replay output were checked.
+A suíte Node inicial em diretório limpo também foi aprovada no Node 22.23.0 via `npm exec`. O runner final utiliza explicitamente `node.exe` porque um lançador Node sem extensão fornecido pelo `npm exec` poderia ser resolvido incorretamente pelo PowerShell em estágios diretos. Nenhuma saída em branco de estágio foi aceita como evidência para o piloto: os arquivos finais exportados e a saída do replay foram verificados.
 
-Median local benchmark: generation 45.833 ms; package/signing 255.938 ms; serialization 59.128 ms; offline parse/replay 376.767 ms. Package size: 1,639,294 bytes. Detailed samples and hardware are in `benchmark-1000.json`. This benchmark excludes hybrid signing and EVM publication; it is not a throughput or production SLO claim. Higher benchmark levels were not qualified.
+Mediana do benchmark local: geração 45,833 ms; empacotamento/assinatura 255,938 ms; serialização 59,128 ms; análise/replay offline 376,767 ms. Tamanho do pacote: 1.639.294 bytes. Amostras detalhadas e hardware estão em `benchmark-1000.json`. Este benchmark exclui assinatura híbrida e publicação EVM; não constitui alegação de vazão nem de SLO de produção. Níveis mais altos de benchmark não foram qualificados.
 
-## Replay the published EVM package
+## Replay do pacote EVM publicado
 
-After building the Rust examples with the documented pinned toolchain:
+Após compilar os exemplos em Rust com o toolchain fixado documentado:
 
 ```powershell
 node arkhe/custody/cli.mjs verify arkhe/custody/evidence/package.json arkhe/custody/evidence/trust.json
 ```
 
-Compare with `result.json`. `execution.json` records Solidity source digests and the result of the separate reorg scenario. `source-hashes.json` identifies implementation files used for this report. The surrounding Git commit pins the rest of the source tree and dependency lockfiles.
+Compare com `result.json`. `execution.json` registra os digests do código-fonte Solidity e o resultado do cenário separado de reorganização (`reorg`). `source-hashes.json` identifica os arquivos de implementação usados para este relatório. O commit Git correspondente fixa o restante da árvore de código-fonte e os lockfiles de dependências.
 
-## What this does not establish
+## O que isto não estabelece
 
-This is execution by the author in a new directory on the same host, with shared installed toolchains and package caches. It is not an independent third-party reproduction, isolated operating system, bit-for-bit reproducible build, live RBB deployment or regulatory certification. The trust keys are public and synthetic; the local attestation does not independently prove consensus. The test token is minimal and mint-only. See the module README for scope deviations from the broader proposed specification.
+Trata-se de execução feita pelo autor em um novo diretório no mesmo host, compartilhando toolchains instalados e caches de pacotes. Não é uma reprodução independente por terceiros, sistema operacional isolado, compilação reprodutível bit a bit, implantação real na RBB nem certificação regulatória. As chaves de confiança são públicas e sintéticas; a atestação local não comprova o consenso de forma independente. O token de teste é mínimo e apenas de cunhagem (`mint-only`). Consulte o README do módulo para desvios de escopo em relação à especificação proposta mais ampla.
