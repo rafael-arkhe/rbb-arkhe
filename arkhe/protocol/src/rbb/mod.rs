@@ -16,6 +16,10 @@ pub enum Error {
     Profile,
     #[error("invalid signature length")]
     SignatureLength,
+    #[error("empty FIPS 204 context")]
+    EmptyContext,
+    #[error("FIPS 204 context exceeds 255 bytes")]
+    ContextTooLong,
     #[error("invalid hybrid signature")]
     Signature,
     #[error("untrusted or mismatched institutional binding")]

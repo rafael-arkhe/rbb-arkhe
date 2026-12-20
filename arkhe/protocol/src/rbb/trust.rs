@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 pub const ATTEST_CONTEXT: &[u8] = b"ARKHE_RBB_ATTEST_V1";
+pub const MAX_FIPS204_CONTEXT_LEN: usize = 255;
 pub const LOCAL_TEST_SEEDS_ENV: &str = "ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS";
 pub const LOCAL_FIXTURE_CHAIN_ID: u64 = 1337;
 pub const LOCAL_FIXTURE_CHAIN_ID_BYTES: [u8; 32] = [
@@ -78,6 +79,12 @@ pub fn verify_hybrid(
     ml: &[u8],
     ctx: &[u8],
 ) -> Result<(), Error> {
+    if ctx.is_empty() {
+        return Err(Error::EmptyContext);
+    }
+    if ctx.len() > MAX_FIPS204_CONTEXT_LEN {
+        return Err(Error::ContextTooLong);
+    }
     if ed.len() != 64 || ml.len() != 2420 || key.mldsa.len() != 1312 {
         return Err(Error::SignatureLength);
     }
