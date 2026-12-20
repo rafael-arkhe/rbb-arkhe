@@ -344,3 +344,35 @@ fn zeroed_trust_anchor_and_self_attesting_issuer_are_rejected() {
         Err(Error::Binding)
     );
 }
+
+#[test]
+fn verify_hybrid_rejects_empty_and_oversized_fips204_context() {
+    let (e, k, _, _, _) = fixture();
+    let id = e.header.checkpoint_id().unwrap();
+
+    // Even when a signature is cryptographically valid under an empty context,
+    // verify_hybrid must fail closed with Error::EmptyContext.
+    let (ed_empty, ml_empty) = signatures(7, &id, b"");
+    assert_eq!(
+        verify_hybrid(&k.key, &id, &ed_empty, &ml_empty, b""),
+        Err(Error::EmptyContext)
+    );
+
+    // Contexts exceeding the FIPS 204 §5.2 255-byte limit must fail closed.
+    let oversized_ctx = [b'x'; MAX_FIPS204_CONTEXT_LEN + 1];
+    assert_eq!(
+        verify_hybrid(
+            &k.key,
+            &id,
+            &e.ed25519_signature,
+            &e.mldsa_signature,
+            &oversized_ctx
+        ),
+        Err(Error::ContextTooLong)
+    );
+
+    // Boundary check: a 255-byte context is valid per FIPS 204 §5.2.
+    let max_ctx = [b'x'; MAX_FIPS204_CONTEXT_LEN];
+    let (ed_max, ml_max) = signatures(7, &id, &max_ctx);
+    assert_eq!(verify_hybrid(&k.key, &id, &ed_max, &ml_max, &max_ctx), Ok(()));
+}
