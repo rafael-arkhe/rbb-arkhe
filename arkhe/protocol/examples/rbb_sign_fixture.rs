@@ -2,7 +2,9 @@
 //! Reads a Header JSON on stdin and emits a genuinely signed hybrid envelope.
 #[cfg(feature = "rbb-pqc")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use arkhe_rbb_core::rbb::trust::{verify_hybrid, HybridKey};
+    use arkhe_rbb_core::rbb::trust::{
+        require_local_test_seed_opt_in, verify_hybrid, HybridKey, LOCAL_TEST_SEEDS_ENV,
+    };
     use arkhe_rbb_core::rbb::{keccak, Envelope, Header, MLDSA_CONTEXT};
     use ed25519_dalek::{Signer as _, SigningKey};
     use fips204::{
@@ -16,6 +18,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("header input exceeds fixture limit".into());
     }
     let mut header: Header = serde_json::from_slice(&input)?;
+    let allow_local = std::env::var(LOCAL_TEST_SEEDS_ENV).ok();
+    require_local_test_seed_opt_in(allow_local.as_deref(), &header.anchor_chain_id)?;
     let ed = SigningKey::from_bytes(&[7; 32]);
     let (pk, sk) = ml_dsa_44::KG::keygen_from_seed(&[7; 32]);
     let key = HybridKey {

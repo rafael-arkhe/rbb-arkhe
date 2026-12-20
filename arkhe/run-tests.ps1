@@ -29,8 +29,15 @@ try {
     Invoke-Stage 'rust-tests' 'cargo' @('+1.96.0','test','--manifest-path','arkhe/protocol/Cargo.toml','--features','rbb-pqc','--locked') $taskRepo
     Invoke-Stage 'fixture-build' 'cargo' @('+1.96.0','build','--manifest-path','arkhe/protocol/Cargo.toml','--examples','--features','rbb-pqc','--locked') $taskRepo
     Invoke-Stage 'evm-tests' 'npm.cmd' @('test') $taskDirectory
-    Invoke-Stage 'custody-pilot' 'node.exe' @('arkhe/custody/evm-pilot.mjs') $taskRepo
-    Invoke-Stage 'custody-replay' 'node.exe' @('arkhe/custody/cli.mjs','verify','arkhe/test-results/custody/package.json','arkhe/test-results/custody/trust.json') $taskRepo
+    $previousLocalSeeds = $env:ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS
+    try {
+        $env:ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS = '1'
+        Invoke-Stage 'custody-pilot' 'node.exe' @('arkhe/custody/evm-pilot.mjs') $taskRepo
+        Invoke-Stage 'custody-replay' 'node.exe' @('arkhe/custody/cli.mjs','verify','arkhe/test-results/custody/package.json','arkhe/test-results/custody/trust.json') $taskRepo
+    } finally {
+        if ($null -eq $previousLocalSeeds) { Remove-Item Env:ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS -ErrorAction SilentlyContinue }
+        else { $env:ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS = $previousLocalSeeds }
+    }
     Invoke-Stage 'custody-benchmark' 'node.exe' @('arkhe/custody/benchmark.mjs','1000') $taskRepo
     Invoke-Stage 'clippy' 'cargo' @('+1.96.0','clippy','--manifest-path','arkhe/protocol/Cargo.toml','--features','rbb-pqc','--lib','--tests','--examples','--locked','--','-D','warnings') $taskRepo
     $success=$true

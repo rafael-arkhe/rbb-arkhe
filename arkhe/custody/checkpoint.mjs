@@ -1,10 +1,41 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { digest, fail } from "./core.mjs";
+import { FORMAT, digest, fail, verifyDocument } from "./core.mjs";
 import { AbiCoder, keccak256, concat, toUtf8Bytes } from "ethers";
 import { readFileSync } from "node:fs";
 const root = fileURLToPath(new URL("../", import.meta.url));
+export const LOCAL_TEST_SEEDS_ENV = "ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS";
+export const LOCAL_FIXTURE_CHAIN_ID_HEX =
+  "0x" + BigInt(1337).toString(16).padStart(64, "0");
+function isLocalFixtureChainId(chainId) {
+  if (Array.isArray(chainId) && chainId.length === 32) {
+    return (
+      "0x" + Buffer.from(chainId).toString("hex") === LOCAL_FIXTURE_CHAIN_ID_HEX
+    );
+  }
+  if (typeof chainId === "string") {
+    return chainId.toLowerCase() === LOCAL_FIXTURE_CHAIN_ID_HEX;
+  }
+  if (typeof chainId === "number" || typeof chainId === "bigint") {
+    return BigInt(chainId) === 1337n;
+  }
+  return false;
+}
+function requireLocalTestSeedOptIn(chainId) {
+  if (process.env[LOCAL_TEST_SEEDS_ENV] !== "1")
+    fail("LOCAL_TEST_SEEDS_DISABLED");
+  if (!isLocalFixtureChainId(chainId)) fail("FIXTURE_CHAIN_ONLY");
+}
+function strictKeys(value, expected, code = "SCHEMA") {
+  if (
+    !value ||
+    Array.isArray(value) ||
+    typeof value !== "object" ||
+    Object.keys(value).sort().join(",") !== expected.split(" ").sort().join(",")
+  )
+    fail(code);
+}
 function call(name, request) {
   const binary = resolve(
     root,
@@ -31,6 +62,7 @@ export function frontier(pkg) {
   return call("custody_bridge", mmrRequest(pkg));
 }
 export function signedCheckpoint(header) {
+  requireLocalTestSeedOptIn(header?.anchor_chain_id);
   const signed = call("rbb_sign_fixture", header);
   // Strings for all domain integers; long signature split into bounded chunks.
   const h = Object.fromEntries(
@@ -52,6 +84,24 @@ export function signedCheckpoint(header) {
   };
 }
 export function rawEnvelope(checkpoint) {
+  strictKeys(checkpoint, "header ed ml", "SCHEMA");
+  if (
+    typeof checkpoint.ed !== "string" ||
+    !/^[0-9a-f]{128}$/.test(checkpoint.ed)
+  )
+    fail("SIGNATURE_FORMAT");
+  if (
+    !Array.isArray(checkpoint.ml) ||
+    checkpoint.ml.length < 1 ||
+    checkpoint.ml.length > 8
+  )
+    fail("RESOURCE_LIMIT");
+  for (const chunk of checkpoint.ml) {
+    if (typeof chunk !== "string" || !/^[0-9a-f]{1,2048}$/.test(chunk))
+      fail("SIGNATURE_FORMAT");
+  }
+  const mlHex = checkpoint.ml.join("");
+  if (mlHex.length !== 4840) fail("SIGNATURE_FORMAT");
   const header = Object.fromEntries(
     Object.entries(checkpoint.header).map(([k, v]) => [
       k,
@@ -67,12 +117,42 @@ export function rawEnvelope(checkpoint) {
   return {
     header,
     ed25519_signature: [...Buffer.from(checkpoint.ed, "hex")],
-    mldsa_signature: [...Buffer.from(checkpoint.ml.join(""), "hex")],
+    mldsa_signature: [...Buffer.from(mlHex, "hex")],
   };
 }
-export function verifyCheckpoint(pkg) {
-  const checkpoint = pkg.anchor?.body.checkpoint;
+function validateExternalTrust(trust) {
+  if (!trust || typeof trust !== "object" || Array.isArray(trust))
+    fail("TRUST_ANCHOR_REQUIRED");
+  const keys = Object.keys(trust).sort().join(",");
+  const baseKeys = "anchor,format,rulesets,sources,test_keys_public";
+  const withCheckpointKey =
+    "anchor,checkpoint_key,format,rulesets,sources,test_keys_public";
+  if (keys !== baseKeys && keys !== withCheckpointKey)
+    fail("TRUST_ANCHOR_INVALID");
+  if (trust.format !== FORMAT) fail("VERSION");
+  strictKeys(trust.sources, "chain custody ledger", "TRUST_ANCHOR_INVALID");
+  if (typeof trust.anchor !== "string" || !/^[0-9a-f]+$/.test(trust.anchor))
+    fail("TRUST_ANCHOR_INVALID");
+  if (trust.checkpoint_key !== undefined) {
+    strictKeys(trust.checkpoint_key, "ed25519 mldsa", "TRUST_ANCHOR_INVALID");
+  }
+}
+export function verifyCheckpoint(pkg, trust) {
+  validateExternalTrust(trust);
+  if (!pkg?.anchor) fail("CHECKPOINT_MISSING");
+  if (
+    !verifyDocument(pkg.anchor, trust.anchor, "ARKHE:CUSTODY:ANCHOR:v1") ||
+    pkg.anchor.body.manifest_digest !== digest(pkg.manifest)
+  )
+    fail("ANCHOR_ATTESTATION");
+  strictKeys(
+    pkg.anchor.body,
+    "manifest_digest checkpoint observation",
+    "SCHEMA",
+  );
+  const checkpoint = pkg.anchor.body.checkpoint;
   if (!checkpoint) fail("CHECKPOINT_MISSING");
+  strictKeys(checkpoint, "header ed ml", "SCHEMA");
   const h = checkpoint.header;
   if (
     h.source_kind !== "4" ||
@@ -80,7 +160,7 @@ export function verifyCheckpoint(pkg) {
     h.source_manifest_digest !== digest(pkg.input.sources) ||
     h.source_manifest_present !== true ||
     h.anchor_genesis_hash !== pkg.input.scope.genesis ||
-    h.anchor_chain_id !== "0x" + BigInt(1337).toString(16).padStart(64, "0")
+    h.anchor_chain_id !== LOCAL_FIXTURE_CHAIN_ID_HEX
   )
     fail("CHECKPOINT_BINDING");
   const vector = JSON.parse(
@@ -114,8 +194,12 @@ export function verifyCheckpoint(pkg) {
       ),
     );
   const obs = pkg.anchor.body.observation;
+  strictKeys(
+    obs,
+    "mode genesis chain_id contract runtime_code_digest transaction block_number block_hash checkpoint_id envelope_commitment root count receipt_status",
+    "SCHEMA",
+  );
   if (
-    !obs ||
     obs.mode !== "LOCAL_OPERATOR_ATTESTED" ||
     obs.genesis !== h.anchor_genesis_hash ||
     obs.chain_id !== "1337" ||
@@ -127,10 +211,17 @@ export function verifyCheckpoint(pkg) {
     obs.receipt_status !== "1"
   )
     fail("ANCHOR_OBSERVATION_BINDING");
-  call("custody_bridge", {
+  const bridgeRequest = {
     ...mmrRequest(pkg),
     envelope: rawEnvelope(checkpoint),
-  });
+  };
+  if (trust.checkpoint_key !== undefined) {
+    bridgeRequest.trusted_key = trust.checkpoint_key;
+  } else {
+    if (trust.test_keys_public !== true) fail("TRUST_ANCHOR_REQUIRED");
+    requireLocalTestSeedOptIn(h.anchor_chain_id);
+  }
+  call("custody_bridge", bridgeRequest);
   return {
     hybrid_signatures_valid: true,
     mmr_full_frontier_recomputed: true,

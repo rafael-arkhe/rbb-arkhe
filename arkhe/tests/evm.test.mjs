@@ -135,7 +135,7 @@ test('Rust signs a real hybrid checkpoint and its exact envelope is recorded by 
   const raw={...vector.header,registry_address:Array.from(Buffer.from(header.registry_address.slice(2),'hex')),
     anchor_address:Array.from(Buffer.from(header.anchor_address.slice(2),'hex'))};
   const binary=process.env.ARKHE_RBB_FIXTURE_BIN ?? resolve(root,'protocol/target/debug/examples/rbb_sign_fixture'+(process.platform==='win32'?'.exe':''));
-  const signed=JSON.parse(execFileSync(binary,[],{input:JSON.stringify(raw),encoding:'utf8',maxBuffer:1024*1024}));
+  const signed=JSON.parse(execFileSync(binary,[],{input:JSON.stringify(raw),encoding:'utf8',maxBuffer:1024*1024,env:{...process.env,ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS:'1'}}));
   assert.equal(signed.fixture_only,true); assert.equal(signed.hybrid_signatures_verified,true);
   const realHeader={...header,ed25519_key_id:hexlify(Uint8Array.from(signed.envelope.header.ed25519_key_id)),
     mldsa_key_id:hexlify(Uint8Array.from(signed.envelope.header.mldsa_key_id))};
@@ -148,4 +148,54 @@ test('Rust signs a real hybrid checkpoint and its exact envelope is recorded by 
   const event=anchor.interface.parseLog(receipt.logs[0]);
   assert.equal(event.args.checkpointId,'0x'+signed.checkpoint_id_hex);
   assert.equal(event.args.commitment,'0x'+signed.envelope_commitment_hex);
+});
+
+test('RegistryFixture rejeita setOrg e setKeys por não-admin (Unauthorized) e fora da chain 1337 (FixtureChainOnly)',async t=>{
+  const {registry,operator,stranger,header}=await setup(t);
+  const unauthorizedSelector=registry.interface.getError('Unauthorized').selector;
+  const fixtureChainOnlySelector=registry.interface.getError('FixtureChainOnly').selector;
+  for(const caller of [stranger,operator]) {
+    await assert.rejects(
+      registry.connect(caller).setOrg.staticCall(header.org_id,await stranger.getAddress(),header.power,true),
+      err => (err?.data ?? err?.error?.data ?? '').startsWith(unauthorizedSelector)
+    );
+    await assert.rejects(
+      registry.connect(caller).setKeys.staticCall(header.org_id,1,header.ed25519_key_id,header.mldsa_key_id,1600000000,4102444800,true),
+      err => (err?.data ?? err?.error?.data ?? '').startsWith(unauthorizedSelector)
+    );
+  }
+  const wrongChain=ganache.provider({logging:{quiet:true},chain:{chainId:1338,hardfork:'shanghai'},wallet:{deterministic:true,totalAccounts:2}});
+  t.after(async()=>{ await wrongChain.disconnect(); });
+  const wrongProvider=new BrowserProvider(wrongChain);
+  const wrongAdmin=await wrongProvider.getSigner(0);
+  const wrongRegistry=await new ContractFactory(registryArtifact.abi,registryArtifact.evm.bytecode.object,wrongAdmin).deploy();
+  await wrongRegistry.waitForDeployment();
+  assert.equal(await wrongRegistry.admin(),await wrongAdmin.getAddress());
+  await assert.rejects(
+    wrongRegistry.setOrg.staticCall(header.org_id,await wrongAdmin.getAddress(),header.power,true),
+    err => (err?.data ?? err?.error?.data ?? '').startsWith(fixtureChainOnlySelector)
+  );
+  await assert.rejects(
+    wrongRegistry.setKeys.staticCall(header.org_id,1,header.ed25519_key_id,header.mldsa_key_id,1600000000,4102444800,true),
+    err => (err?.data ?? err?.error?.data ?? '').startsWith(fixtureChainOnlySelector)
+  );
+});
+
+test('rbb_sign_fixture falha fechado sem ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1 ou com anchor_chain_id != 1337',()=>{
+  const binary=process.env.ARKHE_RBB_FIXTURE_BIN ?? resolve(root,'protocol/target/debug/examples/rbb_sign_fixture'+(process.platform==='win32'?'.exe':''));
+  const baseEnv={...process.env};
+  delete baseEnv.ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS;
+  assert.throws(
+    ()=>execFileSync(binary,[],{input:JSON.stringify(vector.header),encoding:'utf8',maxBuffer:1024*1024,env:baseEnv,stdio:['pipe','pipe','pipe']}),
+    err => String(err.stderr ?? err.message).includes('ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1')
+  );
+  assert.throws(
+    ()=>execFileSync(binary,[],{input:JSON.stringify(vector.header),encoding:'utf8',maxBuffer:1024*1024,env:{...baseEnv,ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS:'0'},stdio:['pipe','pipe','pipe']}),
+    err => String(err.stderr ?? err.message).includes('ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1')
+  );
+  const wrongChainHeader={...vector.header,anchor_chain_id:[...Array(30).fill(0),0x05,0x3a]};
+  assert.throws(
+    ()=>execFileSync(binary,[],{input:JSON.stringify(wrongChainHeader),encoding:'utf8',maxBuffer:1024*1024,env:{...baseEnv,ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS:'1'},stdio:['pipe','pipe','pipe']}),
+    err => String(err.stderr ?? err.message).includes('anchor_chain_id 1337')
+  );
 });
