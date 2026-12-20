@@ -10,6 +10,59 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 pub const ATTEST_CONTEXT: &[u8] = b"ARKHE_RBB_ATTEST_V1";
+pub const LOCAL_TEST_SEEDS_ENV: &str = "ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS";
+pub const LOCAL_FIXTURE_CHAIN_ID: u64 = 1337;
+pub const LOCAL_FIXTURE_CHAIN_ID_BYTES: [u8; 32] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0x05, 0x39,
+];
+
+/// Valida opt-in explícito de ambiente de teste e restrição à chain local 1337
+/// antes de derivar chaves com sementes públicas hardcoded.
+pub fn require_local_test_seed_opt_in(
+    allow_env: Option<&str>,
+    anchor_chain_id: &[u8; 32],
+) -> Result<(), Error> {
+    if allow_env != Some("1") {
+        return Err(Error::Custody(
+            "local test seeds require explicit ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1 opt-in",
+        ));
+    }
+    if *anchor_chain_id != LOCAL_FIXTURE_CHAIN_ID_BYTES {
+        return Err(Error::Custody(
+            "local test seeds are restricted to anchor_chain_id 1337",
+        ));
+    }
+    Ok(())
+}
+
+/// Interface fail-closed para custódia de chaves híbridas (HSM/KMS em produção).
+pub trait HybridCustodySigner {
+    fn public_key(&self) -> Result<HybridKey, Error>;
+    fn sign_checkpoint_digest(
+        &self,
+        digest: &[u8; 32],
+        mldsa_context: &[u8],
+    ) -> Result<(Vec<u8>, Vec<u8>), Error>;
+}
+
+/// Implementação padrão fail-closed enquanto backend HSM/KMS de produção não estiver configurado.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct UnconfiguredProductionCustody;
+
+impl HybridCustodySigner for UnconfiguredProductionCustody {
+    fn public_key(&self) -> Result<HybridKey, Error> {
+        Err(Error::Custody("HSM/KMS custody backend not configured"))
+    }
+
+    fn sign_checkpoint_digest(
+        &self,
+        _digest: &[u8; 32],
+        _mldsa_context: &[u8],
+    ) -> Result<(Vec<u8>, Vec<u8>), Error> {
+        Err(Error::Custody("HSM/KMS custody backend not configured"))
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -139,6 +192,47 @@ pub struct Trust {
     pub witnesses: Vec<Witness>,
 }
 
+impl Trust {
+    /// Valida invariantes mínimos da âncora de confiança externa (fail-closed contra
+    /// configurações vazias, testemunhas duplicadas ou chaves malformadas).
+    pub fn validate(&self) -> Result<(), Error> {
+        for field in [
+            &self.config_digest,
+            &self.chain_id,
+            &self.genesis,
+            &self.registry_code_hash,
+            &self.anchor_code_hash,
+            &self.policy_catalog_digest,
+            &self.mmr_profile_digest,
+        ] {
+            if *field == [0; 32] {
+                return Err(Error::Binding);
+            }
+        }
+        if self.registry == [0; 20] || self.anchor == [0; 20] {
+            return Err(Error::Binding);
+        }
+        if self.witnesses.len() != 4 {
+            return Err(Error::Quorum);
+        }
+        let mut identities = HashSet::new();
+        let mut ed_keys = HashSet::new();
+        let mut ml_keys = HashSet::new();
+        for witness in &self.witnesses {
+            if witness.id == [0; 32]
+                || witness.key.ed25519 == [0; 32]
+                || witness.key.mldsa.len() != 1312
+                || !identities.insert(witness.id)
+                || !ed_keys.insert(witness.key.ed25519)
+                || !ml_keys.insert(keccak(&witness.key.mldsa))
+            {
+                return Err(Error::Quorum);
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Assessment {
@@ -260,19 +354,17 @@ pub fn verify_attested_checkpoint(
 ) -> Result<CheckpointReport, Error> {
     let h = &env.header;
     h.validate()?;
-    if trust.witnesses.len() != 4 || votes.len() > 4 {
+    trust.validate()?;
+    if votes.len() > 4 {
         return Err(Error::Quorum);
     }
-    let mut identities = HashSet::new();
-    let mut ed_keys = HashSet::new();
-    let mut ml_keys = HashSet::new();
-    for witness in &trust.witnesses {
-        if !identities.insert(witness.id)
-            || !ed_keys.insert(witness.key.ed25519)
-            || !ml_keys.insert(keccak(&witness.key.mldsa))
-        {
-            return Err(Error::Quorum);
-        }
+    let keyset_ml_hash = keccak(&keyset.key.mldsa);
+    if trust
+        .witnesses
+        .iter()
+        .any(|w| w.key.ed25519 == keyset.key.ed25519 || keccak(&w.key.mldsa) == keyset_ml_hash)
+    {
+        return Err(Error::Binding);
     }
     if h.anchor_chain_id != trust.chain_id
         || h.anchor_genesis_hash != trust.genesis

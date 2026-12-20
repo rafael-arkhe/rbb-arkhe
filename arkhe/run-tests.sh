@@ -20,7 +20,7 @@ fi
 "$PYTHON_BIN" arkhe/python/reference_vectors.py
 
 echo "=== [2/4] Executando Testes de Protocolo Rust (arkhe-rbb-core) ==="
-(cd arkhe/protocol && cargo test --all-features)
+(cd arkhe/protocol && cargo test --all-features --locked && cargo build --examples --all-features --locked)
 
 echo "=== [3/4] Executando Testes Node.js e EVM Local (Ganache) ==="
 (cd arkhe && npm test)

@@ -450,10 +450,10 @@ export async function executePilot(outputDirectory, options = {}) {
 
     for (const r of records)
       assert.equal((await block(Number(r.block_number))).hash, r.block_hash);
-
+    const trust = testTrust();
     const result = {
-      ...replay(pkg, testTrust()),
-      checkpoint: verifyCheckpoint(pkg),
+      ...replay(pkg, trust),
+      checkpoint: verifyCheckpoint(pkg, trust),
     };
     // Actual alternative branch, exported as a separate negative scenario.
     const snapshot = await provider.send("evm_snapshot", []);

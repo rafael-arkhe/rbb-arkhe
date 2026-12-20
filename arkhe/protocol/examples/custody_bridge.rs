@@ -3,7 +3,7 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use arkhe_rbb_core::rbb::{
         keccak, mmr,
-        trust::{verify_hybrid, HybridKey},
+        trust::{require_local_test_seed_opt_in, verify_hybrid, HybridKey, LOCAL_TEST_SEEDS_ENV},
         Envelope, MLDSA_CONTEXT,
     };
     use fips204::{
@@ -76,6 +76,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         #[serde(default)]
         prev_checkpoint_id: Option<String>,
         envelope: Option<Envelope>,
+        #[serde(default)]
+        trusted_key: Option<HybridKey>,
     }
 
     let mut data = Vec::new();
@@ -141,12 +143,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("CHECKPOINT_BINDING".into());
     }
 
+    let mut test_keys_public = false;
     if let Some(envelope) = request.envelope {
-        let ed = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
-        let (pk, _) = ml_dsa_44::KG::keygen_from_seed(&[7; 32]);
-        let key = HybridKey {
-            ed25519: ed.verifying_key().to_bytes(),
-            mldsa: pk.into_bytes().to_vec(),
+        let key = match request.trusted_key {
+            Some(trusted) => trusted,
+            None => {
+                let allow_local = std::env::var(LOCAL_TEST_SEEDS_ENV).ok();
+                require_local_test_seed_opt_in(
+                    allow_local.as_deref(),
+                    &envelope.header.anchor_chain_id,
+                )?;
+                test_keys_public = true;
+                let ed = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+                let (pk, _) = ml_dsa_44::KG::keygen_from_seed(&[7; 32]);
+                HybridKey {
+                    ed25519: ed.verifying_key().to_bytes(),
+                    mldsa: pk.into_bytes().to_vec(),
+                }
+            }
         };
         let manifest = decode_hex_32(&request.manifest_digest, "manifest")?;
         let h = &envelope.header;
@@ -198,7 +212,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "count": frontier.count.to_string(),
                 "peaks": peaks_hex,
             },
-            "test_keys_public": true
+            "test_keys_public": test_keys_public
         })
     );
     Ok(())

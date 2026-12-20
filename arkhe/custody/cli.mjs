@@ -24,8 +24,10 @@ try {
     atomicWriteFile(args[0], canonical(testTrust()));
   else if (command === "verify" && args.length === 2) {
     const pkg = read(args[0]);
-    const result = replay(pkg, read(args[1]));
-    if (pkg.anchor?.body.checkpoint) result.checkpoint = verifyCheckpoint(pkg);
+    const trust = read(args[1]);
+    const result = replay(pkg, trust);
+    if (pkg.anchor?.body.checkpoint)
+      result.checkpoint = verifyCheckpoint(pkg, trust);
     process.stdout.write(canonical(result) + "\n");
   } else
     throw new Error(
