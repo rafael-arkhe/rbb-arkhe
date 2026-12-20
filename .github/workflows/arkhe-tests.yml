@@ -3,9 +3,9 @@ name: Arkhe local protocol and EVM
 on:
   push:
     branches: [master]
-    paths: ["arkhe/**", ".github/workflows/arkhe-tests.yml"]
+    paths: ["arkhe/**", "arkhe-agi-p2p/**", ".github/workflows/arkhe-tests.yml"]
   pull_request:
-    paths: ["arkhe/**", ".github/workflows/arkhe-tests.yml"]
+    paths: ["arkhe/**", "arkhe-agi-p2p/**", ".github/workflows/arkhe-tests.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -23,6 +23,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Bloquear espelho órfão arkhe-agi-p2p (fail-closed)
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath 'arkhe-agi-p2p') {
+            Write-Error "ERRO: O diretório órfão 'arkhe-agi-p2p/' não pode existir neste repositório. A pilha P2P canônica reside em rafael-arkhe/arkhe-chain/p2p/."
+            exit 1
+          }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
