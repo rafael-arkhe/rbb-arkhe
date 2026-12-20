@@ -28,6 +28,8 @@ pub enum Error {
     Mmr,
     #[error("resource limit exceeded")]
     ResourceLimit,
+    #[error("unconfigured or disallowed custody backend: {0}")]
+    Custody(&'static str),
 }
 
 pub fn keccak(data: &[u8]) -> [u8; 32] {
