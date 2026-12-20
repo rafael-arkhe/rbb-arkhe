@@ -3,9 +3,9 @@ name: Arkhe local protocol and EVM
 on:
   push:
     branches: [master]
-    paths: ["arkhe/**", "arkhe-agi-p2p/**", ".github/workflows/arkhe-tests.yml"]
+    paths: ["arkhe/**", ".github/workflows/arkhe-tests.yml"]
   pull_request:
-    paths: ["arkhe/**", "arkhe-agi-p2p/**", ".github/workflows/arkhe-tests.yml"]
+    paths: ["arkhe/**", ".github/workflows/arkhe-tests.yml"]
   workflow_dispatch:
 
 concurrency:
