@@ -1,8 +1,8 @@
-# Experimental custody reconciliation pilot
+# Piloto experimental de reconciliação de custódia
 
-This module implements a first, synthetic-data application of the Arkhe evidence core. It reconciles source snapshots, emits deterministic exceptions, authenticates fixture source declarations and independently recalculates a supplied report offline. It is not a custodian, reserve attestation, certification, or production deployment.
+Este módulo implementa uma primeira aplicação com dados sintéticos do núcleo de evidências Arkhe. Ele reconcilia snapshots de fontes, emite exceções determinísticas, autentica declarações de fontes de fixture e recalcula de forma independente, offline, um relatório fornecido. Não é um custodiante, atestação de reservas, certificação ou implantação em produção.
 
-## Run from the repository root (PowerShell)
+## Execução a partir da raiz do repositório (PowerShell)
 
 ```powershell
 pwsh -NoProfile -File arkhe/run-tests.ps1 -InstallNodeDependencies
@@ -11,33 +11,33 @@ node arkhe/custody/cli.mjs verify arkhe/test-results/custody/package.json arkhe/
 node arkhe/custody/benchmark.mjs 1000
 ```
 
-Prerequisites are the existing pinned Rust 1.96.0, Python requirements and Node/npm environment documented in `../README.md`. The runner builds both Rust examples before Node tests. No new dependencies were added. Verification uses local Rust binaries; it performs no network calls. Run `verify` as a separate process against exported files to distinguish replay from generation. The full test command also executes the preexisting core, EVM and dependency tests.
+Os pré-requisitos são a versão fixada de Rust 1.96.0, os requisitos de Python e o ambiente Node/npm já documentados em `../README.md`. O runner compila ambos os exemplos em Rust antes dos testes Node. Nenhuma dependência nova foi adicionada. A verificação utiliza binários Rust locais e não realiza chamadas de rede. Execute `verify` como um processo separado sobre os arquivos exportados para distinguir o replay da geração. O comando completo de testes também executa os testes preexistentes do núcleo, de EVM e de dependências.
 
-## Scope and evidence
+## Escopo e evidências
 
-- Three roles: chain observer, synthetic custody snapshots and synthetic client ledger. Each includes provenance, dependencies, declared coverage and explicit gaps.
-- Quantities are BigInt, never floating point; no valuation or currency conversion.
-- Rules compare movements and balances, deduplicate IDs, identify classification conflicts, validate authorization bindings and half-open validity, and retain proven divergences alongside coverage gaps.
-- Source declarations use Ed25519 with external fixture trust. Manifest commitments use Keccak256. The Rust core recomputes the complete v3 MMR over three file entries and verifies Ed25519 + ML-DSA-44 signatures.
-- The local EVM scenario mints 100 test-token credits, observes real receipts and blocks, publishes the real experimental anchor contract, compares event and storage fields, and exports an attested observation.
-- A snapshot/revert test creates two actual branches at one height; a changed block reference makes the affected reconciliation non-evaluable.
-- Report mutation, an authenticated false report, and a substituted ruleset have distinct failure codes.
+- Três papéis: observador de cadeia, snapshots sintéticos de custódia e razão (ledger) sintético de clientes. Cada um inclui proveniência, dependências, cobertura declarada e lacunas explícitas.
+- As quantidades usam `BigInt`, nunca ponto flutuante; não há precificação nem conversão cambial.
+- As regras comparam movimentos e saldos, deduplicam identificadores, identificam conflitos de classificação, validam vínculos de autorização e validade semiaberta, e preservam divergências comprovadas junto às lacunas de cobertura.
+- As declarações de fonte usam Ed25519 com confiança de fixture externa. Os compromissos de manifesto usam Keccak256. O núcleo em Rust recalcula o MMR v3 completo sobre três entradas de arquivo e verifica assinaturas Ed25519 + ML-DSA-44.
+- O cenário EVM local cunha 100 créditos de token de teste, observa recibos e blocos reais, publica o contrato real de âncora experimental, compara campos de evento e armazenamento e exporta uma observação atestada.
+- Um teste de snapshot/revert cria dois ramos reais na mesma altura; uma referência de bloco alterada torna a reconciliação afetada não avaliável.
+- Adulteração do relatório, relatório falso autenticado e conjunto de regras substituído possuem códigos de falha distintos.
 
-The compact single-package transport is specified in `SCHEMA.md`. No arbitrary executable rules or archive paths are accepted. A new format requires a new version. The ruleset digest identifies declared semantics; use a pinned Git revision to identify the implementation as well.
+O transporte compacto em pacote único está especificado em `SCHEMA.md`. Nenhuma regra executável arbitrária nem caminho de arquivo compactado são aceitos. Um novo formato exige uma nova versão. O digest do conjunto de regras identifica a semântica declarada; use uma revisão Git fixada para identificar também a implementação.
 
-## Limits and deviations from the broader v0.2 design
+## Limites e desvios em relação ao desenho mais amplo da v0.2
 
-The domain is synthetic client credits from a minimal mint-only test token. This is not a full double-entry accounting ledger, ERC-20 production asset, or adapter for real custodians. Token balances are measured in token units; native gas belongs to the operator and is excluded from the declared token scope. Data generators are deterministic, with scenario identifier 20261029; no random sampling is involved.
+O domínio consiste em créditos sintéticos de clientes provenientes de um token de teste mínimo apenas de cunhagem (`mint-only`). Isto não é um livro-razão contábil completo de partidas dobradas, nem um ativo ERC-20 de produção, nem um adaptador para custodiantes reais. Os saldos de token são medidos em unidades do token; o gás nativo pertence ao operador e fica excluído do escopo declarado do token. Os geradores de dados são determinísticos, com identificador de cenário `20261029`; não há amostragem aleatória envolvida.
 
-The custody package uses full single-batch frontier recomputation instead of transporting compact inclusion/extension proofs. Core proof tests remain separate. Continuous batches and private-organization protocol semantics are not implemented. The institutional `power` value is fixture-only and does not classify a bank as a branch of government.
+O pacote de custódia utiliza recálculo completo da fronteira em lote único em vez de transportar provas compactas de inclusão/extensão. Os testes de provas do núcleo permanecem separados. Lotes contínuos e semântica de protocolo para organizações privadas não estão implementados. O valor institucional `power` existe apenas na fixture e não classifica um banco como um poder de Estado.
 
-All signing seeds are public. `LOCAL_OPERATOR_ATTESTED` exercises signature validation of a test operator's statement; it does not establish adversarial authenticity or independently prove chain consensus. A true fixture signature must not be presented as independent ancoragem. The exported observation is not an Ethereum state proof. Omitted wallets or operations absent from all sources remain undiscoverable.
+Todas as seeds de assinatura são públicas. `LOCAL_OPERATOR_ATTESTED` exercita a validação de assinatura de uma declaração de operador de teste; não estabelece autenticidade adversarial nem comprova de forma independente o consenso da cadeia. Uma assinatura de fixture verdadeira não deve ser apresentada como ancoragem independente. A observação exportada não é uma prova de estado Ethereum. Carteiras omitidas ou operações ausentes em todas as fontes permanecem indetectáveis.
 
-Build reproducibility, clean-environment execution and independent reproduction are distinct. Lockfiles and scripts are provided; no bit-for-bit build claim or independent third-party reproduction is made. Results must identify environment and revision.
+Reprodutibilidade de compilação, execução em ambiente limpo e reprodução independente são conceitos distintos. Lockfiles e scripts são fornecidos; não há alegação de compilação bit a bit nem de reprodução independente por terceiros. Os resultados devem identificar o ambiente e a revisão.
 
-The 1000-record-per-source memory benchmark has one warmup and three measurements. Optional 100000 and 1000000 levels have no qualification claim. Its timings exclude chain publication and hybrid signing, which the EVM integration exercises separately; it is not a chain throughput benchmark. A process supervisor should enforce a 300-second timeout for optional levels. Test results go to ignored `../test-results/custody/`.
+O benchmark em memória de 1000 registros por fonte possui um aquecimento e três medições. Os níveis opcionais de 100000 e 1000000 não possuem alegação de qualificação. Seus tempos excluem publicação em cadeia e assinatura híbrida, exercitadas separadamente pela integração EVM; não se trata de um benchmark de vazão da cadeia. Um supervisor de processo deve impor um tempo limite de 300 segundos para níveis opcionais. Os resultados dos testes são gravados no diretório ignorado `../test-results/custody/`.
 
-## Unanchored fixtures
+## Fixtures não ancoradas
 
 ```powershell
 node arkhe/custody/cli.mjs generate arkhe/test-results/custody/scenario.json 1000
@@ -45,4 +45,4 @@ node arkhe/custody/cli.mjs trust-fixture arkhe/test-results/custody/trust.json
 node arkhe/custody/cli.mjs verify arkhe/test-results/custody/scenario.json arkhe/test-results/custody/trust.json
 ```
 
-Unanchored fixtures explicitly report `NOT_PROVIDED`; passing reconciliation never implies that an anchor exists.
+Fixtures não ancoradas reportam explicitamente `NOT_PROVIDED`; uma reconciliação aprovada nunca implica a existência de uma âncora.
