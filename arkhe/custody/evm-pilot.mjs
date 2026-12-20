@@ -255,9 +255,10 @@ export async function executePilot(outputDirectory) {
       14,
       "ARKHE:CUSTODY:ANCHOR:v1",
     );
+    const trust = testTrust();
     const result = {
-      ...replay(pkg, testTrust()),
-      checkpoint: verifyCheckpoint(pkg),
+      ...replay(pkg, trust),
+      checkpoint: verifyCheckpoint(pkg, trust),
     };
     // Actual alternative branch, exported as a separate negative scenario.
     const snapshot = await provider.send("evm_snapshot", []);

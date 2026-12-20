@@ -294,3 +294,53 @@ fn coverage_gaps_are_reported_separately_from_checkpoint_authenticity() {
     );
     assert_eq!(a.canonical_cbor(&e).unwrap()[0], 0xae);
 }
+
+#[test]
+fn unconfigured_production_custody_and_local_seed_guard_fail_closed() {
+    let custody = UnconfiguredProductionCustody;
+    assert!(matches!(custody.public_key(), Err(Error::Custody(_))));
+    assert!(matches!(
+        custody.sign_checkpoint_digest(&[1; 32], MLDSA_CONTEXT),
+        Err(Error::Custody(_))
+    ));
+    assert!(matches!(
+        require_local_test_seed_opt_in(None, &LOCAL_FIXTURE_CHAIN_ID_BYTES),
+        Err(Error::Custody(_))
+    ));
+    assert!(matches!(
+        require_local_test_seed_opt_in(Some("0"), &LOCAL_FIXTURE_CHAIN_ID_BYTES),
+        Err(Error::Custody(_))
+    ));
+    let mut wrong_chain = LOCAL_FIXTURE_CHAIN_ID_BYTES;
+    wrong_chain[31] = 0x3a; // 1338
+    assert!(matches!(
+        require_local_test_seed_opt_in(Some("1"), &wrong_chain),
+        Err(Error::Custody(_))
+    ));
+    assert_eq!(
+        require_local_test_seed_opt_in(Some("1"), &LOCAL_FIXTURE_CHAIN_ID_BYTES),
+        Ok(())
+    );
+}
+
+#[test]
+fn zeroed_trust_anchor_and_self_attesting_issuer_are_rejected() {
+    let (e, mut k, a, v, t) = fixture();
+    let mut zero_trust = t.clone();
+    zero_trust.config_digest = [0; 32];
+    assert_eq!(
+        verify_attested_checkpoint(&e, &k, &a, &v[..3], &zero_trust, None),
+        Err(Error::Binding)
+    );
+    let mut zero_registry = t.clone();
+    zero_registry.registry = [0; 20];
+    assert_eq!(
+        verify_attested_checkpoint(&e, &k, &a, &v[..3], &zero_registry, None),
+        Err(Error::Binding)
+    );
+    k.key = t.witnesses[0].key.clone();
+    assert_eq!(
+        verify_attested_checkpoint(&e, &k, &a, &v[..3], &t, None),
+        Err(Error::Binding)
+    );
+}
