@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, lstatSync } from "node:fs";
+import { readFileSync, lstatSync } from "node:fs";
 import {
   canonical,
   parseCanonical,
@@ -9,6 +9,7 @@ import {
 } from "./core.mjs";
 import { scenario } from "./scenarios.mjs";
 import { verifyCheckpoint } from "./checkpoint.mjs";
+import { atomicWriteFile } from "./outbox-store.mjs";
 function read(path) {
   const stat = lstatSync(path);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > LIMITS.file)
@@ -18,9 +19,9 @@ function read(path) {
 try {
   const [command, ...args] = process.argv.slice(2);
   if (command === "generate" && args.length === 2)
-    writeFileSync(args[0], canonical(makePackage(scenario(Number(args[1])))));
+    atomicWriteFile(args[0], canonical(makePackage(scenario(Number(args[1])))));
   else if (command === "trust-fixture" && args.length === 1)
-    writeFileSync(args[0], canonical(testTrust()));
+    atomicWriteFile(args[0], canonical(testTrust()));
   else if (command === "verify" && args.length === 2) {
     const pkg = read(args[0]);
     const trust = read(args[1]);
