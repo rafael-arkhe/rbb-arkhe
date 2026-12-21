@@ -6,7 +6,7 @@
       "source": "verification/crates/arkhe-verify-core/src/rbb/mod.rs",
       "destination": "arkhe/protocol/src/rbb/mod.rs",
       "source_sha256": "5fe9f0cb48b5312e593d767f7709bb97f5ac8d810ab62052db0b3aa13ea19cb6",
-      "adapted": false
+      "adapted": true
     },
     {
       "source": "verification/crates/arkhe-verify-core/src/rbb/header.rs",
@@ -18,13 +18,13 @@
       "source": "verification/crates/arkhe-verify-core/src/rbb/mmr.rs",
       "destination": "arkhe/protocol/src/rbb/mmr.rs",
       "source_sha256": "5c3ebed14b4616545aae23a8430f93e4cf5dca8496c2b3889f253f6ee3559661",
-      "adapted": false
+      "adapted": true
     },
     {
       "source": "verification/crates/arkhe-verify-core/src/rbb/trust.rs",
       "destination": "arkhe/protocol/src/rbb/trust.rs",
       "source_sha256": "c3176aad7e544f41f063e64645c3ca9362b29ca4110800c488e2a923079aca24",
-      "adapted": false
+      "adapted": true
     },
     {
       "source": "verification/crates/arkhe-verify-core/tests/rbb_protocol.rs",
@@ -48,13 +48,13 @@
       "source": "integration/arkhe-rbb/package.json",
       "destination": "arkhe/package.json",
       "source_sha256": "0c337b99aa8c5575181280ff3106e8fb30afc04b2858089dec18faef4a65cd7a",
-      "adapted": false
+      "adapted": true
     },
     {
       "source": "integration/arkhe-rbb/package-lock.json",
       "destination": "arkhe/package-lock.json",
       "source_sha256": "2e1eac4e468738781967229a53976b9cf630e50433c479650b8af67594b966ca",
-      "adapted": false
+      "adapted": true
     },
     {
       "source": "integration/arkhe-rbb/contracts/ArkheCheckpointAnchor.sol",
@@ -66,7 +66,7 @@
       "source": "integration/arkhe-rbb/contracts/fixtures/RegistryFixture.sol",
       "destination": "arkhe/contracts/fixtures/RegistryFixture.sol",
       "source_sha256": "a5beddb700816f43421ca6ab201425019b24509defc16bd3c1d57d8dd6536a0b",
-      "adapted": false
+      "adapted": true
     },
     {
       "source": "integration/arkhe-rbb/fixtures/protocol-v3.json",
