@@ -120,6 +120,43 @@ test('ops/verification/wsl/README.md references only existing scripts', () => {
   }
 });
 
+test('scripts/verify-afir-wsl.ps1 and WSL README target arkhe-afir and tests/vectors/afir_retrieval_v1.json', () => {
+  const script = readFileSync(resolve(REPO_ROOT, 'scripts/verify-afir-wsl.ps1'), 'utf8');
+  const readme = readFileSync(resolve(REPO_ROOT, 'ops/verification/wsl/README.md'), 'utf8');
+
+  assert.match(
+    script,
+    /cargo run --locked --offline --quiet -p arkhe-afir --example afir_retrieval_vectors > \/scratch\/afir-retrieval-v1\.json/,
+    'verify-afir-wsl.ps1 must run -p arkhe-afir --example afir_retrieval_vectors',
+  );
+  assert.match(
+    script,
+    /cmp \/scratch\/afir-retrieval-v1\.json tests\/vectors\/afir_retrieval_v1\.json/,
+    'verify-afir-wsl.ps1 must compare generated vector with tests/vectors/afir_retrieval_v1.json',
+  );
+  assert.equal(
+    script.includes('-p arkhe-verify-core --example afir_retrieval_vectors'),
+    false,
+    'verify-afir-wsl.ps1 must not run nonexistent arkhe-verify-core afir_retrieval_vectors example',
+  );
+  assert.equal(
+    script.includes('verification/vectors/afir/afir-retrieval-v1.json'),
+    false,
+    'verify-afir-wsl.ps1 must not reference dead path verification/vectors/afir/afir-retrieval-v1.json',
+  );
+
+  assert.ok(
+    readme.includes('-p arkhe-afir --example afir_retrieval_vectors') &&
+      readme.includes('tests/vectors/afir_retrieval_v1.json'),
+    'ops/verification/wsl/README.md must document arkhe-afir and tests/vectors/afir_retrieval_v1.json',
+  );
+  assert.equal(
+    readme.includes('verification/vectors/afir/afir-retrieval-v1.json'),
+    false,
+    'ops/verification/wsl/README.md must not reference dead path verification/vectors/afir/afir-retrieval-v1.json',
+  );
+});
+
 test('scripts/verify-afir-wsl.ps1 and ops/verification/wsl/README.md align with rafael-arkhe/arkhe-chain', () => {
   const scriptPath = resolve(REPO_ROOT, 'scripts/verify-afir-wsl.ps1');
   const script = readFileSync(scriptPath, 'utf8');

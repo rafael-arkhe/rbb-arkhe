@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { keccak256, toUtf8Bytes } from "ethers";
 import {
@@ -23,7 +24,11 @@ import {
   testTrust,
 } from "../custody/core.mjs";
 import { scenario } from "../custody/scenarios.mjs";
-import { OutboxStore, OUTBOX_STATES } from "../custody/outbox-store.mjs";
+import {
+  OutboxStore,
+  OUTBOX_STATES,
+  WalCorruptionError,
+} from "../custody/outbox-store.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const bridgeBinary = resolve(
@@ -453,4 +458,236 @@ test("custody: crash-recovery resumes MMR frontier and outbox across sequence 1-
     rmSync(storeDir, { recursive: true, force: true });
   }
   });
+});
+
+test("outbox_schema_sql_allows_evidence_gap_null_digests_and_blocks_non_gap_nulls", async () => {
+  const ddl = OutboxStore.ddl();
+  // Adapta apenas os tipos especificos do PostgreSQL para SQLite preservando
+  // integralmente todas as clausulas NOT NULL, CHECK, UNIQUE e FOREIGN KEY.
+  const sqliteCompatibleDdl = ddl
+    .replace(/\bBIGSERIAL PRIMARY KEY\b/g, "INTEGER PRIMARY KEY AUTOINCREMENT")
+    .replace(/\bTIMESTAMPTZ\b/g, "TEXT")
+    .replace(/\bDEFAULT NOW\(\)/g, "DEFAULT CURRENT_TIMESTAMP")
+    .replace(/\bJSONB\b/g, "TEXT")
+    .replace(/'\[\]'::jsonb/g, "'[]'");
+
+  const db = new DatabaseSync(":memory:");
+  const storeDir = mkdtempSync(join(tmpdir(), "arkhe-outbox-ddl-"));
+  try {
+    db.exec("PRAGMA foreign_keys = ON;");
+    db.exec(sqliteCompatibleDdl);
+    db.prepare(
+      "INSERT INTO custody_stream_state (org_id, stream_id) VALUES (?, ?)",
+    ).run(PILOT_ORG_ID, PILOT_STREAM_ID);
+
+    const store = OutboxStore.open(storeDir);
+    const gapRes = await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "gap-evt-1",
+      revision: 0,
+      incomplete: true,
+      gapReason: "SOURCE_LEDGER_UNAVAILABLE",
+    });
+    const pendingRes = await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "ok-evt-1",
+      revision: 0,
+      leafDigest: "0x" + "11".repeat(32),
+      payloadDigest: "0x" + "22".repeat(32),
+    });
+
+    const insertEvent = db.prepare(`
+      INSERT INTO custody_outbox_events (
+        org_id, stream_id, source_system, source_event_id, revision,
+        leaf_digest, payload_digest, state, gap_reason
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    // EVIDENCE_GAP com leaf_digest = NULL e payload_digest = NULL deve ser aceito.
+    assert.doesNotThrow(() => {
+      insertEvent.run(
+        gapRes.event.org_id,
+        gapRes.event.stream_id,
+        gapRes.event.source_system,
+        gapRes.event.source_event_id,
+        Number(gapRes.event.revision),
+        gapRes.event.leaf_digest,
+        gapRes.event.payload_digest,
+        gapRes.event.state,
+        gapRes.event.gap_reason,
+      );
+    });
+
+    // PENDING com digests preenchidos deve ser aceito.
+    assert.doesNotThrow(() => {
+      insertEvent.run(
+        pendingRes.event.org_id,
+        pendingRes.event.stream_id,
+        pendingRes.event.source_system,
+        pendingRes.event.source_event_id,
+        Number(pendingRes.event.revision),
+        pendingRes.event.leaf_digest,
+        pendingRes.event.payload_digest,
+        pendingRes.event.state,
+        pendingRes.event.gap_reason,
+      );
+    });
+
+    // Estado nao-gap (PENDING) com leaf_digest = NULL deve ser rejeitado pela constraint CHECK.
+    assert.throws(
+      () => {
+        insertEvent.run(
+          PILOT_ORG_ID,
+          PILOT_STREAM_ID,
+          "sapl-custody",
+          "invalid-pending-null-leaf",
+          0,
+          null,
+          "0x" + "33".repeat(32),
+          OUTBOX_STATES.PENDING,
+          null,
+        );
+      },
+      /CHECK constraint failed/i,
+    );
+
+    // Estado nao-gap (PENDING) com payload_digest = NULL tambem deve ser rejeitado.
+    assert.throws(
+      () => {
+        insertEvent.run(
+          PILOT_ORG_ID,
+          PILOT_STREAM_ID,
+          "sapl-custody",
+          "invalid-pending-null-payload",
+          0,
+          "0x" + "44".repeat(32),
+          null,
+          OUTBOX_STATES.PENDING,
+          null,
+        );
+      },
+      /CHECK constraint failed/i,
+    );
+
+    // EVIDENCE_GAP sem gap_reason deve ser rejeitado pela constraint CHECK.
+    assert.throws(
+      () => {
+        insertEvent.run(
+          PILOT_ORG_ID,
+          PILOT_STREAM_ID,
+          "sapl-custody",
+          "invalid-gap-without-reason",
+          0,
+          null,
+          null,
+          OUTBOX_STATES.EVIDENCE_GAP,
+          null,
+        );
+      },
+      /CHECK constraint failed/i,
+    );
+  } finally {
+    db.close();
+    rmSync(storeDir, { recursive: true, force: true });
+  }
+});
+
+test("outbox_store_open_rejects_mid_wal_corruption_and_lsn_gap", async () => {
+  const storeDir = mkdtempSync(join(tmpdir(), "arkhe-outbox-wal-"));
+  try {
+    const store = OutboxStore.open(storeDir);
+    await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-1",
+      revision: 0,
+      leafDigest: "0x" + "11".repeat(32),
+      payloadDigest: "0x" + "aa".repeat(32),
+    });
+    const snapshotAfterLsn1 = readFileSync(store.statePath, "utf8");
+
+    await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-2",
+      revision: 0,
+      leafDigest: "0x" + "22".repeat(32),
+      payloadDigest: "0x" + "bb".repeat(32),
+    });
+    await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-3",
+      revision: 0,
+      leafDigest: "0x" + "33".repeat(32),
+      payloadDigest: "0x" + "cc".repeat(32),
+    });
+
+    const originalLines = readFileSync(store.walPath, "utf8")
+      .split("\n")
+      .filter((line) => line.trim().length > 0);
+    assert.equal(originalLines.length, 3);
+
+    // 1) Corrupcao na linha 2 com linha 3 valida -> fail-closed sem sobrescrever snapshot.
+    writeFileSync(store.statePath, snapshotAfterLsn1, "utf8");
+    writeFileSync(
+      store.walPath,
+      [originalLines[0], '{"lsn":"2","op":"ENQUEUE_EVENT"', originalLines[2]].join(
+        "\n",
+      ) + "\n",
+      "utf8",
+    );
+    assert.throws(
+      () => OutboxStore.open(storeDir),
+      (err) =>
+        err instanceof WalCorruptionError &&
+        err.lineNumber === 2 &&
+        err.lsn === null,
+    );
+    assert.equal(readFileSync(store.statePath, "utf8"), snapshotAfterLsn1);
+
+    // 2) Quebra de continuidade monotonica de LSN (salto 2 -> 4 na linha 3) -> fail-closed sem sobrescrever snapshot.
+    const lsn4Line = originalLines[2].replace('"lsn":"3"', '"lsn":"4"');
+    writeFileSync(store.statePath, snapshotAfterLsn1, "utf8");
+    writeFileSync(
+      store.walPath,
+      [originalLines[0], originalLines[1], lsn4Line].join("\n") + "\n",
+      "utf8",
+    );
+    assert.throws(
+      () => OutboxStore.open(storeDir),
+      (err) =>
+        err instanceof WalCorruptionError &&
+        err.lineNumber === 3 &&
+        err.lsn === "4",
+    );
+    assert.equal(readFileSync(store.statePath, "utf8"), snapshotAfterLsn1);
+
+    // 3) Truncamento exclusivamente na ultima linha nao-vazia (linha 3) -> recupera linhas 1 e 2.
+    writeFileSync(store.statePath, snapshotAfterLsn1, "utf8");
+    writeFileSync(
+      store.walPath,
+      [originalLines[0], originalLines[1], '{"lsn":"3","op":"ENQUEUE_EVENT"'].join(
+        "\n",
+      ),
+      "utf8",
+    );
+    const recovered = OutboxStore.open(storeDir);
+    assert.equal(recovered.state.last_lsn, "2");
+    assert.deepEqual(
+      recovered
+        .listEvents(PILOT_ORG_ID, PILOT_STREAM_ID)
+        .map((e) => e.source_event_id),
+      ["evt-1", "evt-2"],
+    );
+  } finally {
+    rmSync(storeDir, { recursive: true, force: true });
+  }
 });

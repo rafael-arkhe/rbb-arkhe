@@ -65,6 +65,8 @@ grep -Eq '"signed_wire_bytes"[[:space:]]*:[[:space:]]*3449([[:space:]]*,|[[:spac
     echo 'Expected signed_wire_bytes == 3449 in afir_retrieval_vectors output.' >&2
     exit 1
 }
+cmp /scratch/afir-retrieval-v1.json tests/vectors/afir_retrieval_v1.json
+sha256sum /scratch/afir-retrieval-v1.json
 sha256sum tests/vectors/afir_mldsa65_v1.json tests/vectors/akg_unified_v1.json
 if [ "$ARKHE_BUILD_WASM" = 1 ]; then
     cargo build --locked --offline -p arkhe-verify-wasm --target wasm32-unknown-unknown --release
