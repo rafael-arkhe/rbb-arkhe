@@ -51,14 +51,18 @@ CREATE TABLE IF NOT EXISTS custody_outbox_events (
     source_system TEXT NOT NULL,
     source_event_id TEXT NOT NULL,
     revision BIGINT NOT NULL CHECK (revision >= 0),
-    leaf_digest TEXT NOT NULL,
-    payload_digest TEXT NOT NULL,
+    leaf_digest TEXT,
+    payload_digest TEXT,
     leaf_index BIGINT,
     batch_sequence BIGINT,
     state TEXT NOT NULL CHECK (state IN ('PENDING', 'SEALED', 'SUBMITTED', 'CONFIRMED', 'EVIDENCE_GAP')),
     gap_reason TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (
+        (state = 'EVIDENCE_GAP' AND gap_reason IS NOT NULL)
+        OR (state <> 'EVIDENCE_GAP' AND leaf_digest IS NOT NULL AND payload_digest IS NOT NULL)
+    ),
     UNIQUE (org_id, stream_id, source_system, source_event_id, revision),
     FOREIGN KEY (org_id, stream_id) REFERENCES custody_stream_state (org_id, stream_id)
 );

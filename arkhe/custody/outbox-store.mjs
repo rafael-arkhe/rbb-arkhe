@@ -32,6 +32,20 @@ export const OUTBOX_STATES = Object.freeze({
 
 const VALID_STATES = new Set(Object.values(OUTBOX_STATES));
 
+export class WalCorruptionError extends Error {
+  constructor(
+    message,
+    { lineNumber = null, lsn = null, reason = "WAL_CORRUPTION" } = {},
+  ) {
+    super(message);
+    this.name = "WalCorruptionError";
+    this.code = "WAL_CORRUPTION";
+    this.reason = reason;
+    this.lineNumber = lineNumber;
+    this.lsn = lsn;
+  }
+}
+
 export function atomicWriteFile(targetPath, content) {
   const absTarget = resolve(targetPath);
   const parent = dirname(absTarget);
