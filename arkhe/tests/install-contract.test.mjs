@@ -119,3 +119,73 @@ test('ops/verification/wsl/README.md references only existing scripts', () => {
     );
   }
 });
+
+test('scripts/verify-afir-wsl.ps1 and ops/verification/wsl/README.md align with rafael-arkhe/arkhe-chain', () => {
+  const scriptPath = resolve(REPO_ROOT, 'scripts/verify-afir-wsl.ps1');
+  const script = readFileSync(scriptPath, 'utf8');
+  const readmePath = resolve(REPO_ROOT, 'ops/verification/wsl/README.md');
+  const readme = readFileSync(readmePath, 'utf8');
+
+  assert.doesNotMatch(
+    script,
+    /-p\s+arkhe-verify-core\s+--example\s+afir_retrieval_vectors/,
+    'scripts/verify-afir-wsl.ps1 must not invoke nonexistent arkhe-verify-core example afir_retrieval_vectors',
+  );
+  assert.equal(
+    script.includes('verification/vectors/afir/afir-retrieval-v1.json'),
+    false,
+    'scripts/verify-afir-wsl.ps1 must not reference nonexistent verification/vectors/afir/afir-retrieval-v1.json',
+  );
+
+  assert.match(
+    script,
+    /cargo\s+test\s+--locked\s+--offline\s+-p\s+arkhe-afir\s+-p\s+arkhe-verify-core\s+-p\s+arkhe-verify-cli\s+-p\s+arkhe-verify-wasm/,
+    'scripts/verify-afir-wsl.ps1 must test arkhe-afir, arkhe-verify-core, arkhe-verify-cli and arkhe-verify-wasm',
+  );
+  assert.match(
+    script,
+    /cargo\s+test\s+--locked\s+--offline\s+-p\s+arkhe-verify-core\s+--features\s+rbb-pqc\s+--test\s+unified_golden_vectors/,
+    'scripts/verify-afir-wsl.ps1 must run arkhe-verify-core unified_golden_vectors with rbb-pqc',
+  );
+  assert.match(
+    script,
+    /cargo\s+run\s+--locked\s+--offline\s+--quiet\s+-p\s+arkhe-afir\s+--example\s+afir_retrieval_vectors/,
+    'scripts/verify-afir-wsl.ps1 must run afir_retrieval_vectors example from arkhe-afir',
+  );
+  assert.match(
+    script,
+    /"status".*"PASS"/,
+    'scripts/verify-afir-wsl.ps1 must validate status == PASS in afir_retrieval_vectors output',
+  );
+  assert.match(
+    script,
+    /"signed_wire_bytes".*3449/,
+    'scripts/verify-afir-wsl.ps1 must validate signed_wire_bytes == 3449 in afir_retrieval_vectors output',
+  );
+  assert.match(
+    script,
+    /sha256sum\s+tests\/vectors\/afir_mldsa65_v1\.json\s+tests\/vectors\/akg_unified_v1\.json/,
+    'scripts/verify-afir-wsl.ps1 must checksum canonical vectors tests/vectors/afir_mldsa65_v1.json and tests/vectors/akg_unified_v1.json',
+  );
+
+  assert.ok(
+    readme.includes('rafael-arkhe/arkhe-chain'),
+    'ops/verification/wsl/README.md must reference canonical repository rafael-arkhe/arkhe-chain',
+  );
+  for (const crate of ['arkhe-afir', 'arkhe-verify-core', 'arkhe-verify-cli', 'arkhe-verify-wasm']) {
+    assert.ok(
+      readme.includes(crate),
+      `ops/verification/wsl/README.md must document canonical crate ${crate}`,
+    );
+  }
+  assert.ok(
+    readme.includes('tests/vectors/afir_mldsa65_v1.json') &&
+      readme.includes('tests/vectors/akg_unified_v1.json'),
+    'ops/verification/wsl/README.md must document canonical vectors tests/vectors/afir_mldsa65_v1.json and tests/vectors/akg_unified_v1.json',
+  );
+  assert.equal(
+    readme.includes('afir-retrieval-v1.json'),
+    false,
+    'ops/verification/wsl/README.md must not reference obsolete afir-retrieval-v1.json',
+  );
+});
