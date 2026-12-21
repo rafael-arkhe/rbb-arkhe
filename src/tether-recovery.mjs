@@ -9,6 +9,25 @@ const transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523
 const support = "https://cs.tether.to/TR";
 const topic = (address) => "0x" + address.toLowerCase().slice(2).padStart(64, "0");
 
+export const CLI_ERRORS_PT_BR = Object.freeze({
+  usage:
+    "Uso: node src/tether-recovery.mjs --transaction-hash <tx> --owner <endereço> --output <novo-diretório>",
+  qvacFlagsPair: "--qvac-root e --qvac-config devem ser informados juntos",
+  rpcUrlInvalid:
+    "Use uma URL RPC Ethereum HTTPS sem credenciais na seção de usuário/senha",
+  rpcHttpError: (method, status) =>
+    `O método RPC ${method} retornou HTTP ${status}`,
+  rpcNoUsableResult: (method) =>
+    `O RPC não retornou um resultado utilizável para ${method}`,
+  unconfirmedTransaction:
+    "Os dados do RPC não confirmam a transação Ethereum finalizada informada",
+  receiptBlockMismatch: "O recibo da transação e o bloco canônico divergem",
+  expectedSingleTransfer:
+    "Era esperada exatamente uma transferência de USDt para o contrato do token",
+  nonPositiveAmount: "O valor da transferência deve ser positivo",
+});
+
+async function main() {
 const { values } = parseArgs({
   options: {
     output: { type: "string" },
@@ -21,16 +40,16 @@ const { values } = parseArgs({
 });
 if (!values.output || !/^0x[0-9a-fA-F]{64}$/.test(values["transaction-hash"] ?? "")
     || !/^0x[0-9a-fA-F]{40}$/.test(values.owner ?? "")) {
-  throw new Error("usage: node src/tether-recovery.mjs --transaction-hash <tx> --owner <address> --output <new-directory>");
+  throw new Error(CLI_ERRORS_PT_BR.usage);
 }
 if (Boolean(values["qvac-root"]) !== Boolean(values["qvac-config"])) {
-  throw new Error("--qvac-root and --qvac-config must be provided together");
+  throw new Error(CLI_ERRORS_PT_BR.qvacFlagsPair);
 }
 const owner = values.owner;
 const tx = values["transaction-hash"].toLowerCase();
 const endpoint = new URL(values.rpc);
 if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) {
-  throw new Error("use an HTTPS Ethereum RPC URL without credentials in userinfo");
+  throw new Error(CLI_ERRORS_PT_BR.rpcUrlInvalid);
 }
 
 async function rpc(method, params = []) {
@@ -41,10 +60,10 @@ async function rpc(method, params = []) {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok) throw new Error(`RPC ${method} returned HTTP ${response.status}`);
+  if (!response.ok) throw new Error(CLI_ERRORS_PT_BR.rpcHttpError(method, response.status));
   const reply = await response.json();
   if (reply.id !== 1 || reply.error || reply.result == null) {
-    throw new Error(`RPC returned no usable result for ${method}`);
+    throw new Error(CLI_ERRORS_PT_BR.rpcNoUsableResult(method));
   }
   return reply.result;
 }
@@ -57,19 +76,19 @@ const [chainId, receipt, finalized] = await Promise.all([
 if (chainId !== "0x1" || receipt.transactionHash !== tx || receipt.status !== "0x1"
     || receipt.from?.toLowerCase() !== owner.toLowerCase()
     || BigInt(receipt.blockNumber) > BigInt(finalized.number)) {
-  throw new Error("RPC data does not confirm the requested finalized Ethereum transaction");
+  throw new Error(CLI_ERRORS_PT_BR.unconfirmedTransaction);
 }
 const block = await rpc("eth_getBlockByNumber", [receipt.blockNumber, false]);
-if (block.hash !== receipt.blockHash) throw new Error("receipt and canonical block disagree");
+if (block.hash !== receipt.blockHash) throw new Error(CLI_ERRORS_PT_BR.receiptBlockMismatch);
 const matches = receipt.logs.filter((log) =>
   log.address === token && log.transactionHash === tx && log.blockHash === block.hash
   && log.removed === false && log.topics.length === 3 && log.topics[0] === transfer
   && log.topics[1] === topic(owner) && log.topics[2] === topic(token)
   && /^0x[0-9a-f]{64}$/.test(log.data));
-if (matches.length !== 1) throw new Error("expected exactly one USDt transfer to the token contract");
+if (matches.length !== 1) throw new Error(CLI_ERRORS_PT_BR.expectedSingleTransfer);
 
 const units = BigInt(matches[0].data);
-if (units <= 0n) throw new Error("transfer amount must be positive");
+if (units <= 0n) throw new Error(CLI_ERRORS_PT_BR.nonPositiveAmount);
 const amount = `${units / 1000000n}.${(units % 1000000n).toString().padStart(6, "0")}`;
 const facts = {
   source: endpoint.origin,
@@ -146,3 +165,11 @@ if (values["qvac-config"]) {
 }
 
 console.log(JSON.stringify({ amount, token: facts.token, output: values.output, support }));
+}
+
+if (
+  process.argv[1] &&
+  pathToFileURL(resolve(process.argv[1])).href === import.meta.url
+) {
+  await main();
+}
