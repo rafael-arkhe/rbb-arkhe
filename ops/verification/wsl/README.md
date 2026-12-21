@@ -1,14 +1,28 @@
-# Verificação Arkhe em um contêiner WSL2
+# Verificação Arkhe em Linux/WSL2 e Windows
 
-O script usa o Podman rootless do WSL2 em um host Windows x64. Use um
-checkout confiável, com arquivos rastreados limpos e sem arquivos
-adicionais que possam influenciar o build. A execução monta o checkout
-e o cache do Cargo em modo somente leitura. O contêiner roda sem rede,
-com uma imagem local fixada pelo ID e um volume descartável para o build.
+## Verificação standalone neste repositório (`rbb-arkhe`)
 
-## Rodar a suíte e compilar o CLI
+Para validar os gates locais do módulo `arkhe/` neste repositório (oráculo Python, testes Rust `arkhe-rbb-core`, suíte EVM/Node, piloto de custódia, replay offline, benchmark e `clippy`), execute a partir da raiz do checkout:
 
-No PowerShell, a partir da raiz Arkhe:
+- **Linux / WSL2:**
+
+```bash
+bash arkhe/run-tests.sh --install-node-dependencies
+```
+
+- **Windows (PowerShell 7):**
+
+```powershell
+pwsh -NoProfile -File arkhe/run-tests.ps1 -InstallNodeDependencies
+```
+
+Ambos os scripts gravam os logs por estágio e o resumo consolidado em `arkhe/test-results/results.json`.
+
+## Verificação de um checkout externo do repositório `arkhe` em contêiner WSL2
+
+O script `scripts/verify-afir-wsl.ps1` usa o Podman rootless do WSL2 em um host Windows x64 para validar um checkout **externo** do repositório `arkhe` (onde residem `rust-toolchain.toml` e as crates `arkhe-verify-core`, `arkhe-verify-cli` e `arkhe-verify-wasm`). Use um checkout confiável, com arquivos rastreados limpos e sem arquivos adicionais que possam influenciar o build. A execução monta o checkout e o cache do Cargo em modo somente leitura. O contêiner roda sem rede, com uma imagem local fixada pelo ID e um volume descartável para o build.
+
+No PowerShell, apontando `-Source` para o checkout externo do repositório `arkhe`:
 
 ```powershell
 wsl --list --verbose
@@ -18,20 +32,9 @@ podman machine start arkhe-runtime
 ./scripts/verify-afir-wsl.ps1 -Source D:/arkhe-afir-recheck
 ```
 
-`-Source` aponta para o checkout que será testado. Use `-Connection` para
-outra máquina Podman local e `-CargoRegistry` para outro cache Windows
-com os diretórios `cache` e `index` já preenchidos. O perfil usa o Rust
-fixado em `rust-toolchain.toml`. Uma imagem alternativa deve conter essa
-versão e ser passada por ID completo em `-ImageId`.
+`-Source` aponta para o checkout que será testado. Use `-Connection` para outra máquina Podman local e `-CargoRegistry` para outro cache Windows com os diretórios `cache` e `index` já preenchidos. O perfil usa o Rust fixado em `rust-toolchain.toml` do checkout alvo. Uma imagem alternativa deve conter essa versão e ser passada por ID completo em `-ImageId`.
 
-A suíte roda os crates `arkhe-verify-core`, `arkhe-verify-cli` e
-`arkhe-verify-wasm` no alvo nativo Linux. Em seguida, compila
-`arkhe-verify`, confere a inicialização do CLI e regenera o vetor
-`afir-retrieval-v1.json`. O resultado deve coincidir byte a byte com o
-vetor do checkout. A implementação AFiR desse perfil vive em
-`arkhe-verify-core`. O formato binário de recuperação AFiR v1 tem
-3.449 bytes, com 140 bytes de payload e 3.309 bytes de assinatura
-ML-DSA-65. Esses tamanhos constam no perfil Rust.
+A suíte roda as crates `arkhe-verify-core`, `arkhe-verify-cli` e `arkhe-verify-wasm` no alvo nativo Linux. Em seguida, compila `arkhe-verify`, confere a inicialização do CLI e regenera o vetor `afir-retrieval-v1.json`. O resultado deve coincidir byte a byte com o vetor do checkout. A implementação AFiR desse perfil vive em `arkhe-verify-core`. O formato binário de recuperação AFiR v1 tem 3.449 bytes, com 140 bytes de payload e 3.309 bytes de assinatura ML-DSA-65. Esses tamanhos constam no perfil Rust.
 
 ## Compilar o módulo WASM
 
@@ -43,16 +46,11 @@ $id = podman --connection arkhe-runtime image inspect localhost/arkhe-verifier-w
 ./scripts/verify-afir-wsl.ps1 -Source D:/arkhe-afir-recheck -ImageId $id -BuildWasm
 ```
 
-O segundo comando de verificação também compila para
-`wasm32-unknown-unknown` e imprime o SHA-256 do módulo bruto. Para
-guardar o módulo, passe `-WasmOutput` com o caminho de um diretório novo.
+O segundo comando de verificação também compila para `wasm32-unknown-unknown` e imprime o SHA-256 do módulo bruto. Para guardar o módulo, passe `-WasmOutput` com o caminho de um diretório novo.
 
 ## Verificar um bundle no Windows
 
-Exporte o módulo do WSL2 e gere os bindings com a versão do
-`wasm-bindgen` fixada no `Cargo.lock` do checkout. Use o executável
-Windows oficial dessa versão. No checkout do ensaio, a versão é
-0.2.129.
+Exporte o módulo do WSL2 e gere os bindings com a versão do `wasm-bindgen` fixada no `Cargo.lock` do checkout. Use o executável Windows oficial dessa versão. No checkout do ensaio, a versão é 0.2.129.
 
 ```powershell
 ./scripts/verify-afir-wsl.ps1 -Source D:/arkhe-afir-recheck -ImageId $id -BuildWasm -WasmOutput D:/arkhe-wasm-windows
@@ -60,66 +58,37 @@ wasm-bindgen --target nodejs --out-dir D:/arkhe-wasm-windows/node --out-name ark
 node ops/verification/wsl/verify-wasm-windows.cjs test D:/arkhe-wasm-windows/node/arkhe_verify.js D:/arkhe-afir-recheck/verification/vectors/afir/afir-bundle-v1.json
 ```
 
-O teste usa os vetores AFiR de inferência e checkpoints. Para verificar
-evidência real, troque `test` por `verify` e passe o caminho do bundle
-e o arquivo separado de chaves confiáveis. Obtenha as chaves por um
-canal confiável. O consumidor Node lê os arquivos locais e retorna o
-parecer ou um código de erro do verificador.
+O teste usa os vetores AFiR de inferência e checkpoints. Para verificar evidência real, troque `test` por `verify` e passe o caminho do bundle e o arquivo separado de chaves confiáveis. Obtenha as chaves por um canal confiável. O consumidor Node lê os arquivos locais e retorna o parecer ou um código de erro do verificador.
 
 ## Verificar o caminho CUDA
 
-Em um host Windows com GPU NVIDIA e driver compatível com WSL2, rode
-o probe em uma distribuição Linux com Python 3.10 ou superior. Exemplo
-para este checkout e a distribuição Ubuntu:
+Em um host Windows com GPU NVIDIA e driver compatível com WSL2, rode o probe em uma distribuição Linux com Python 3.10 ou superior. Exemplo para este checkout e a distribuição Ubuntu:
 
 ```powershell
 wsl -d Ubuntu -- /usr/bin/python3 /mnt/d/arkhe-self-build-afir/ops/verification/wsl/smoke-cuda.py
 ```
 
-O probe carrega o driver CUDA exposto no WSL, compila o kernel PTX no
-driver e executa uma camada densa ReLU de três saídas. Ele lê o resultado
-da GPU, compara com a referência CPU e retorna erro se a execução ou a
-comparação falhar. O teste usa pesos sintéticos e dispensa CUDA Toolkit,
-download de modelos e serviços externos.
+O probe carrega o driver CUDA exposto no WSL, compila o kernel PTX no driver e executa uma camada densa ReLU de três saídas. Ele lê o resultado da GPU, compara com a referência CPU e retorna erro se a execução ou a comparação falhar. O teste usa pesos sintéticos e dispensa CUDA Toolkit, download de modelos e serviços externos.
 
-`tpmtool getdeviceinformation` no Windows informa se o TPM está disponível.
-A prova de boot e a vinculação da computação WSL exigem um protocolo de
-atestação próprio. A integração P2P também permanece uma etapa separada.
+`tpmtool getdeviceinformation` no Windows informa se o TPM está disponível. A prova de boot e a vinculação da computação WSL exigem um protocolo de atestação próprio. A integração P2P também permanece uma etapa separada.
 
-## Executar um modelo e selar a transcrição
+## Selar transcrições de inferência local (checkout externo `arkhe`)
 
-O ensaio usa o modelo pré-treinado TinyStories 260K em GGUF e os
-binários Linux x64 do llama.cpp b11801 com CUDA 12.8. Prepare os pesos,
-extraia os dois pacotes do release em diretórios locais e confira os
-SHA-256 publicados antes de executar.
-
-No WSL2, a partir da raiz Arkhe, configure `runtime` com o caminho do
-`llama-completion`, `cuda_libs` com o diretório das bibliotecas CUDA
-do release, `model` com o GGUF e `run` com um diretório novo:
+O ensaio de inferência CUDA com TinyStories 260K em GGUF e `llama.cpp` pertence ao repositório `arkhe` (não distribuído neste fork standalone `rbb-arkhe`). Quando executado a partir de um checkout completo do repositório `arkhe` com o diretório de execução `$run` e o modelo `$model` preparados, a selagem e a verificação AFiR utilizam o exemplo `afir_local_inference` da crate `arkhe-verify-core`:
 
 ```bash
-python3 ops/verification/wsl/run-cuda-inference.py --runtime "$runtime" --cuda-libs "$cuda_libs" --model "$model" --run-dir "$run"
 cargo run --locked --offline -q -p arkhe-verify-core --example afir_local_inference -- seal "$run" "$model" > "$run/receipt.json"
 ```
 
-O script exige que o runtime reporte camadas descarregadas em CUDA.
-O recibo AFiR de inferência liga o GGUF inteiro, tratado como um chunk,
-aos bytes de `input.json` e `output.json`. O fingerprint aponta para
-um descritor local do modelo. O relatório CUDA está dentro da saída
-assinada como observação de software. A chave ML-DSA-65 é efêmera e de
-laboratório. O recibo registra a atestação de hardware como
-`NOT_VERIFIED`.
+O recibo AFiR de inferência liga o GGUF inteiro, tratado como um chunk, aos bytes de `input.json` e `output.json`. O fingerprint aponta para um descritor local do modelo. A chave ML-DSA-65 é efêmera e de laboratório, e o recibo registra a atestação de hardware como `NOT_VERIFIED`.
 
-No Windows, usando os mesmos arquivos e uma chave pública do ensaio
-fixada por um canal confiável, rode:
+No Windows, usando os mesmos arquivos e uma chave pública do ensaio fixada por um canal confiável, rode:
 
 ```powershell
 cargo run --locked --offline -q -p arkhe-verify-core --example afir_local_inference -- verify $run $model $trustedKey
 ```
 
-O arquivo `$trustedKey` contém a chave pública em hexadecimal.
-O verificador usa essa chave para autenticar o recibo e recalcula os
-compromissos do modelo, da entrada e da saída.
+O arquivo `$trustedKey` contém a chave pública em hexadecimal. O verificador usa essa chave para autenticar o recibo e recalcula os compromissos do modelo, da entrada e da saída.
 
 ### Fechar o primeiro ciclo de autoconstrução
 
