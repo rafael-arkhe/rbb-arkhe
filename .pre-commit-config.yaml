@@ -1,0 +1,35 @@
+# Baseado no template canônico em rafael-arkhe/arkhe/tools/scripts/pre-commit-config.template.yaml
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10 # v0.17.6
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+        args: [--check]
+
+  - repo: local
+    hooks:
+      - id: arkhe-run-tests
+        name: Suíte completa de testes locais Arkhe-RBB (arkhe/run-tests.sh)
+        entry: bash arkhe/run-tests.sh
+        language: system
+        stages: [manual]
+        pass_filenames: false
+      - id: arkhe-npm-test
+        name: Testes Node.js e EVM local (npm --prefix arkhe test)
+        entry: npm --prefix arkhe test
+        language: system
+        files: '^arkhe/'
+        pass_filenames: false
+      - id: arkhe-protocol-cargo-metadata
+        name: Validador de metadados Cargo (arkhe/protocol/Cargo.toml)
+        entry: cargo metadata --manifest-path arkhe/protocol/Cargo.toml --no-deps --format-version 1
+        language: system
+        files: '^arkhe/protocol/Cargo\.toml$'
+        pass_filenames: false
+      - id: arkhe-protocol-clippy
+        name: Clippy do protocolo Rust (arkhe/protocol)
+        entry: cargo clippy --manifest-path arkhe/protocol/Cargo.toml --all-features -- -D warnings
+        language: system
+        files: '^arkhe/protocol/.*\.(rs|toml)$'
+        pass_filenames: false
