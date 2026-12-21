@@ -32,6 +32,20 @@ export const OUTBOX_STATES = Object.freeze({
 
 const VALID_STATES = new Set(Object.values(OUTBOX_STATES));
 
+export class WalCorruptionError extends Error {
+  constructor(
+    message,
+    { lineNumber = null, lsn = null, reason = "WAL_CORRUPTION" } = {},
+  ) {
+    super(message);
+    this.name = "WalCorruptionError";
+    this.code = "WAL_CORRUPTION";
+    this.reason = reason;
+    this.lineNumber = lineNumber;
+    this.lsn = lsn;
+  }
+}
+
 export function atomicWriteFile(targetPath, content) {
   const absTarget = resolve(targetPath);
   const parent = dirname(absTarget);
@@ -134,6 +148,25 @@ function normalizeFrontierSnapshot(frontier) {
   };
 }
 
+function parseWalLsn(entry, lineNumber) {
+  if (
+    !entry ||
+    typeof entry !== "object" ||
+    typeof entry.lsn !== "string" ||
+    !/^[1-9][0-9]*$/.test(entry.lsn)
+  ) {
+    throw new WalCorruptionError(
+      `WAL_CORRUPTION: LSN invalido na linha ${lineNumber}`,
+      {
+        lineNumber,
+        lsn: entry && entry.lsn !== undefined ? String(entry.lsn) : null,
+        reason: "WAL_INVALID_LSN",
+      },
+    );
+  }
+  return BigInt(entry.lsn);
+}
+
 function emptyState() {
   return {
     format: "arkhe-custody-outbox/1",
@@ -174,17 +207,55 @@ export class OutboxStore {
     const store = new OutboxStore(absDir, state);
     if (existsSync(walPath)) {
       const raw = readFileSync(walPath, "utf8");
-      const lines = raw.split("\n");
-      for (const line of lines) {
-        if (!line.trim()) continue;
+      const nonEmptyLines = raw
+        .split("\n")
+        .map((text, index) => ({ text, lineNumber: index + 1 }))
+        .filter((item) => item.text.trim().length > 0);
+      let lastLsn = 0n;
+      for (let idx = 0; idx < nonEmptyLines.length; idx += 1) {
+        const { text, lineNumber } = nonEmptyLines[idx];
+        const isLastNonEmptyLine = idx === nonEmptyLines.length - 1;
         let entry;
         try {
-          entry = parseCanonical(Buffer.from(line, "utf8"));
+          entry = parseCanonical(Buffer.from(text, "utf8"));
         } catch {
-          // Tolerate a truncated trailing WAL record from a simulated mid-write crash.
-          break;
+          if (isLastNonEmptyLine) {
+            // Tolerar truncamento exclusivamente na ultima linha nao-vazia (crash durante appendFileSync).
+            break;
+          }
+          throw new WalCorruptionError(
+            `WAL_CORRUPTION: linha ${lineNumber} corrompida com registros subsequentes no WAL`,
+            {
+              lineNumber,
+              lsn: null,
+              reason: "WAL_MID_FILE_CORRUPTION",
+            },
+          );
         }
-        if (BigInt(entry.lsn) > BigInt(store.state.last_lsn)) {
+        const entryLsn = parseWalLsn(entry, lineNumber);
+        if (lastLsn > 0n && entryLsn !== lastLsn + 1n) {
+          throw new WalCorruptionError(
+            `WAL_CORRUPTION: descontinuidade de LSN na linha ${lineNumber} (esperado ${lastLsn + 1n}, recebido ${entryLsn})`,
+            {
+              lineNumber,
+              lsn: entry.lsn,
+              reason: "WAL_LSN_DISCONTINUITY",
+            },
+          );
+        }
+        lastLsn = entryLsn;
+        const stateLastLsn = BigInt(store.state.last_lsn);
+        if (entryLsn > stateLastLsn) {
+          if (entryLsn !== stateLastLsn + 1n) {
+            throw new WalCorruptionError(
+              `WAL_CORRUPTION: lacuna de LSN entre snapshot e WAL na linha ${lineNumber} (esperado ${stateLastLsn + 1n}, recebido ${entryLsn})`,
+              {
+                lineNumber,
+                lsn: entry.lsn,
+                reason: "WAL_LSN_DISCONTINUITY",
+              },
+            );
+          }
           store._applyWalEntry(entry);
         }
       }
