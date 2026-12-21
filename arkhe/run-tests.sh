@@ -7,9 +7,8 @@ set -euo pipefail
 TASK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$TASK_DIR/.." && pwd)"
 REPORT_DIR="$TASK_DIR/test-results"
-STAGES_FILE="$REPORT_DIR/.stages.jsonl"
 
-PYTHON_BIN=""
+PYTHON_BIN="${PYTHON_BIN:-}"
 INSTALL_NODE_DEPS=0
 
 while [ $# -gt 0 ]; do
@@ -28,6 +27,7 @@ while [ $# -gt 0 ]; do
             ;;
         *)
             echo "Erro: argumento desconhecido: $1" >&2
+            echo "Uso: bash arkhe/run-tests.sh [--install-node-dependencies] [--python <caminho>]" >&2
             exit 2
             ;;
     esac
@@ -52,11 +52,11 @@ elif command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -q '^1\.9
 fi
 
 mkdir -p "$REPORT_DIR"
-: > "$STAGES_FILE"
-
+STAGES_FILE="$(mktemp)"
 SUCCESS=false
 
 write_results() {
+    local exit_status=$?
     local results_path="$REPORT_DIR/results.json"
     if command -v node >/dev/null 2>&1; then
         node -e '
@@ -73,9 +73,10 @@ const payload = {
   stages,
 };
 fs.writeFileSync(resultsPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
-' "$STAGES_FILE" "$results_path" "$SUCCESS"
+' "$STAGES_FILE" "$results_path" "$SUCCESS" || true
     fi
     rm -f "$STAGES_FILE"
+    exit "$exit_status"
 }
 
 trap write_results EXIT
@@ -84,24 +85,21 @@ invoke_stage() {
     local name="$1"
     local workdir="$2"
     shift 2
-    local log_path="$REPORT_DIR/${name}.log"
+    local log_file="${name}.log"
+    local log_path="$REPORT_DIR/$log_file"
+    local code=0
 
     echo "Running $name"
-    local code=0
     set +e
-    (
-        cd "$workdir"
-        "$@"
-    ) >"$log_path" 2>&1
-    code=$?
+    (cd "$workdir" && "$@" 2>&1) | tee "$log_path"
+    code=${PIPESTATUS[0]}
     set -e
 
-    cat "$log_path"
     node -e '
 const fs = require("node:fs");
 const [stagesFile, name, code, log] = process.argv.slice(1);
 fs.appendFileSync(stagesFile, `${JSON.stringify({ name, exit_code: Number(code), log })}\n`, "utf8");
-' "$STAGES_FILE" "$name" "$code" "${name}.log"
+' "$STAGES_FILE" "$name" "$code" "$log_file"
 
     if [ "$code" -ne 0 ]; then
         echo "$name failed: $code" >&2

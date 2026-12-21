@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 test('Ganache Darwin-only watcher remains optional for clean Windows/Linux npm ci', () => {
   const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
@@ -19,61 +19,81 @@ test('Ganache Darwin-only watcher remains optional for clean Windows/Linux npm c
 });
 
 test('PROVENANCE.json adapted:false entries match disk SHA-256 and all destinations exist', () => {
-  const provenance = JSON.parse(
-    readFileSync(new URL('../PROVENANCE.json', import.meta.url), 'utf8'),
-  );
-  assert.ok(Array.isArray(provenance.files) && provenance.files.length > 0);
+  const provenance = JSON.parse(readFileSync(new URL('../PROVENANCE.json', import.meta.url), 'utf8'));
+  assert.ok(Array.isArray(provenance.files) && provenance.files.length > 0, 'PROVENANCE.json must list files');
 
+  const missing = [];
+  const mismatched = [];
   for (const entry of provenance.files) {
-    assert.equal(typeof entry.destination, 'string');
-    const destinationPath = resolve(repoRoot, entry.destination);
-    assert.ok(
-      existsSync(destinationPath),
-      `PROVENANCE.json destination missing on disk: ${entry.destination}`,
-    );
+    assert.equal(typeof entry.destination, 'string', 'entry.destination must be a string');
+    assert.match(entry.source_sha256, /^[0-9a-f]{64}$/, `${entry.destination}: source_sha256 must be 64 lowercase hex chars`);
+    assert.equal(typeof entry.adapted, 'boolean', `${entry.destination}: adapted must be boolean`);
+
+    const diskPath = resolve(REPO_ROOT, entry.destination);
+    if (!existsSync(diskPath)) {
+      missing.push(entry.destination);
+      continue;
+    }
 
     if (entry.adapted === false) {
-      const bytes = readFileSync(destinationPath);
-      const rawSha256 = createHash('sha256').update(bytes).digest('hex');
-      let matched = rawSha256 === entry.source_sha256;
-      if (!matched && process.platform === 'win32') {
-        const lfBytes = Buffer.from(bytes.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
+      const rawBytes = readFileSync(diskPath);
+      const actualSha256 = createHash('sha256').update(rawBytes).digest('hex');
+      if (actualSha256 !== entry.source_sha256) {
+        // Windows checkouts with core.autocrlf=true convert LF-stored text blobs to CRLF on disk.
+        const lfBytes = Buffer.from(rawBytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
         const lfSha256 = createHash('sha256').update(lfBytes).digest('hex');
-        matched = lfSha256 === entry.source_sha256;
+        if (lfSha256 !== entry.source_sha256) {
+          mismatched.push(`${entry.destination} (expected ${entry.source_sha256}, got ${actualSha256})`);
+        }
       }
-      assert.ok(
-        matched,
-        `PROVENANCE.json adapted:false SHA-256 mismatch for ${entry.destination}: expected ${entry.source_sha256}, got ${rawSha256}`,
-      );
     }
   }
+
+  assert.deepEqual(missing, [], `PROVENANCE.json destinations missing on disk: ${missing.join(', ')}`);
+  assert.deepEqual(
+    mismatched,
+    [],
+    `PROVENANCE.json adapted:false entries differ from disk SHA-256: ${mismatched.join('; ')}`,
+  );
 });
 
 test('arkhe/run-tests.sh covers custody-pilot, custody-replay, custody-benchmark and results.json', () => {
   const script = readFileSync(new URL('../run-tests.sh', import.meta.url), 'utf8');
-  for (const requiredToken of [
-    'custody-pilot',
-    'arkhe/custody/evm-pilot.mjs',
-    'custody-replay',
-    'arkhe/custody/cli.mjs',
-    'arkhe/test-results/custody/package.json',
-    'arkhe/test-results/custody/trust.json',
-    'custody-benchmark',
-    'arkhe/custody/benchmark.mjs',
-    'ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS',
-    '--features rbb-pqc',
-    '--lib --tests --examples --locked -- -D warnings',
-    'results.json',
-  ]) {
-    assert.ok(
-      script.includes(requiredToken),
-      `arkhe/run-tests.sh must include ${requiredToken} for parity with arkhe/run-tests.ps1`,
-    );
-  }
+  assert.match(script, /\bcustody-pilot\b/, 'run-tests.sh must include custody-pilot stage');
+  assert.match(script, /arkhe\/custody\/evm-pilot\.mjs/, 'run-tests.sh must execute arkhe/custody/evm-pilot.mjs');
+
+  assert.match(script, /\bcustody-replay\b/, 'run-tests.sh must include custody-replay stage');
+  assert.match(
+    script,
+    /arkhe\/custody\/cli\.mjs['"]?\s+['"]?verify['"]?\s+['"]?arkhe\/test-results\/custody\/package\.json['"]?\s+['"]?arkhe\/test-results\/custody\/trust\.json/,
+    'run-tests.sh must execute custody-replay verification via arkhe/custody/cli.mjs',
+  );
+
+  assert.match(script, /\bcustody-benchmark\b/, 'run-tests.sh must include custody-benchmark stage');
+  assert.match(script, /arkhe\/custody\/benchmark\.mjs/, 'run-tests.sh must execute arkhe/custody/benchmark.mjs');
+
+  assert.match(
+    script,
+    /ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1/,
+    'run-tests.sh must scope ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1 for local custody stages',
+  );
+  assert.doesNotMatch(
+    script,
+    /^\s*export\s+ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=/m,
+    'run-tests.sh must not globally export ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS',
+  );
+
+  assert.match(script, /--features\s+rbb-pqc/, 'run-tests.sh must enable --features rbb-pqc');
+  assert.match(
+    script,
+    /clippy[^\n]*--lib\s+--tests\s+--examples\s+--locked[^\n]*-D\s+warnings/,
+    'run-tests.sh must run clippy with --lib --tests --examples --locked -- -D warnings',
+  );
+  assert.match(script, /results\.json/, 'run-tests.sh must write arkhe/test-results/results.json');
 });
 
 test('ops/verification/wsl/README.md references only existing scripts', () => {
-  const readmePath = resolve(repoRoot, 'ops/verification/wsl/README.md');
+  const readmePath = resolve(REPO_ROOT, 'ops/verification/wsl/README.md');
   const readme = readFileSync(readmePath, 'utf8');
   const scriptPattern =
     /(?:\.\/)?(?:scripts|ops\/verification\/wsl|arkhe)\/[A-Za-z0-9._/-]+\.(?:ps1|sh|py|cjs|mjs)/g;
@@ -92,7 +112,7 @@ test('ops/verification/wsl/README.md references only existing scripts', () => {
 
   for (const ref of matches) {
     const normalized = ref.replace(/^\.\//, '');
-    const targetPath = resolve(repoRoot, normalized);
+    const targetPath = resolve(REPO_ROOT, normalized);
     assert.ok(
       existsSync(targetPath),
       `ops/verification/wsl/README.md references missing script: ${ref}`,
