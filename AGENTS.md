@@ -25,8 +25,9 @@ python3 ../arkhe/tools/scripts/ptbr_guard.py \
 
 ## Guardrails de `pre-commit` e Auditoria de Workflows
 
-Este repositório mantém hooks locais em `.pre-commit-config.yaml` com repositórios remotos fixados por commit SHA de 40 caracteres e audita workflows de CI via:
+Este repositório consome o hub centralizado de guardrails em `rafael-arkhe/arkhe`, mantém hooks locais em `.pre-commit-config.yaml` com repositórios remotos fixados por commit SHA de 40 caracteres e audita workflows de CI via:
 
+- `.github/workflows/guardrail-audit.yml` (job `guardrail-audit`)
 - `.github/workflows/workflow-lint.yml` (job `workflow-lint`)
 - `.github/workflows/workflow-permissions-guard.yml` (job `workflow-permissions-guard`)
 - `.github/workflows/ci-supply-chain-guard.yml` (job `supply-chain-guard`)
