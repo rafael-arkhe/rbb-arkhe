@@ -9,6 +9,25 @@ const transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523
 const support = "https://cs.tether.to/TR";
 const topic = (address) => "0x" + address.toLowerCase().slice(2).padStart(64, "0");
 
+export const CLI_ERRORS_PT_BR = Object.freeze({
+  usage:
+    "Uso: node src/tether-recovery.mjs --transaction-hash <tx> --owner <endereço> --output <novo-diretório>",
+  qvacFlagsPair: "--qvac-root e --qvac-config devem ser informados juntos",
+  rpcUrlInvalid:
+    "Use uma URL RPC Ethereum HTTPS sem credenciais na seção de usuário/senha",
+  rpcHttpError: (method, status) =>
+    `O método RPC ${method} retornou HTTP ${status}`,
+  rpcNoUsableResult: (method) =>
+    `O RPC não retornou um resultado utilizável para ${method}`,
+  unconfirmedTransaction:
+    "Os dados do RPC não confirmam a transação Ethereum finalizada informada",
+  receiptBlockMismatch: "O recibo da transação e o bloco canônico divergem",
+  expectedSingleTransfer:
+    "Era esperada exatamente uma transferência de USDt para o contrato do token",
+  nonPositiveAmount: "O valor da transferência deve ser positivo",
+});
+
+async function main() {
 const { values } = parseArgs({
   options: {
     output: { type: "string" },
@@ -146,3 +165,11 @@ if (values["qvac-config"]) {
 }
 
 console.log(JSON.stringify({ amount, token: facts.token, output: values.output, support }));
+}
+
+if (
+  process.argv[1] &&
+  pathToFileURL(resolve(process.argv[1])).href === import.meta.url
+) {
+  await main();
+}
