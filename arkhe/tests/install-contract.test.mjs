@@ -36,9 +36,15 @@ test('PROVENANCE.json adapted:false entries match disk SHA-256 and all destinati
     }
 
     if (entry.adapted === false) {
-      const actualSha256 = createHash('sha256').update(readFileSync(diskPath)).digest('hex');
+      const rawBytes = readFileSync(diskPath);
+      const actualSha256 = createHash('sha256').update(rawBytes).digest('hex');
       if (actualSha256 !== entry.source_sha256) {
-        mismatched.push(`${entry.destination} (expected ${entry.source_sha256}, got ${actualSha256})`);
+        // Windows checkouts with core.autocrlf=true convert LF-stored text blobs to CRLF on disk.
+        const lfBytes = Buffer.from(rawBytes.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
+        const lfSha256 = createHash('sha256').update(lfBytes).digest('hex');
+        if (lfSha256 !== entry.source_sha256) {
+          mismatched.push(`${entry.destination} (expected ${entry.source_sha256}, got ${actualSha256})`);
+        }
       }
     }
   }
