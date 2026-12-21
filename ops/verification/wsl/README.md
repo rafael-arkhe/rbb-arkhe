@@ -18,11 +18,11 @@ pwsh -NoProfile -File arkhe/run-tests.ps1 -InstallNodeDependencies
 
 Ambos os scripts gravam os logs por estágio e o resumo consolidado em `arkhe/test-results/results.json`.
 
-## Verificação de um checkout externo do repositório `arkhe` em contêiner WSL2
+## Verificação de um checkout externo do repositório `rafael-arkhe/arkhe-chain` em contêiner WSL2
 
-O script `scripts/verify-afir-wsl.ps1` usa o Podman rootless do WSL2 em um host Windows x64 para validar um checkout **externo** do repositório `arkhe` (onde residem `rust-toolchain.toml` e as crates `arkhe-verify-core`, `arkhe-verify-cli` e `arkhe-verify-wasm`). Use um checkout confiável, com arquivos rastreados limpos e sem arquivos adicionais que possam influenciar o build. A execução monta o checkout e o cache do Cargo em modo somente leitura. O contêiner roda sem rede, com uma imagem local fixada pelo ID e um volume descartável para o build.
+O script `scripts/verify-afir-wsl.ps1` usa o Podman rootless do WSL2 em um host Windows x64 para validar um checkout **externo** do monorepo canônico `rafael-arkhe/arkhe-chain` (onde residem `rust-toolchain.toml`, as crates `arkhe-afir`, `arkhe-verify-core`, `arkhe-verify-cli` e `arkhe-verify-wasm` e os vetores canônicos `tests/vectors/afir_mldsa65_v1.json` e `tests/vectors/akg_unified_v1.json`). Use um checkout confiável, com arquivos rastreados limpos e sem arquivos adicionais que possam influenciar o build. A execução monta o checkout e o cache do Cargo em modo somente leitura. O contêiner roda sem rede, com uma imagem local fixada pelo ID e um volume descartável para o build.
 
-No PowerShell, apontando `-Source` para o checkout externo do repositório `arkhe`:
+No PowerShell, apontando `-Source` para o checkout externo de `rafael-arkhe/arkhe-chain`:
 
 ```powershell
 wsl --list --verbose
@@ -34,7 +34,7 @@ podman machine start arkhe-runtime
 
 `-Source` aponta para o checkout que será testado. Use `-Connection` para outra máquina Podman local e `-CargoRegistry` para outro cache Windows com os diretórios `cache` e `index` já preenchidos. O perfil usa o Rust fixado em `rust-toolchain.toml` do checkout alvo. Uma imagem alternativa deve conter essa versão e ser passada por ID completo em `-ImageId`.
 
-A suíte roda as crates `arkhe-verify-core`, `arkhe-verify-cli` e `arkhe-verify-wasm` no alvo nativo Linux. Em seguida, compila `arkhe-verify`, confere a inicialização do CLI e regenera o vetor determinístico de recuperação via `cargo run --locked --offline --quiet -p arkhe-afir --example afir_retrieval_vectors`. O resultado deve coincidir byte a byte (`cmp`) com o vetor dourado canônico `tests/vectors/afir_retrieval_v1.json` do checkout. A implementação AFiR desse perfil vive na crate `arkhe-afir` (derivando a chave de teste ML-DSA-65 a partir de uma semente fixa de 32 bytes) e publica os campos JSON `status`, `profile`, `seed_hex`, `public_key_hex`, `receipt`, `verified_payload_hex`, `source_base_url` e `signed_wire_bytes`. O formato binário de recuperação AFiR v1 tem 3.449 bytes, com 140 bytes de payload e 3.309 bytes de assinatura ML-DSA-65. Esses tamanhos constam no perfil Rust.
+A suíte executa os testes das crates `arkhe-afir`, `arkhe-verify-core`, `arkhe-verify-cli` e `arkhe-verify-wasm` no alvo nativo Linux, além de `cargo test --locked --offline -p arkhe-verify-core --features rbb-pqc --test unified_golden_vectors`. Em seguida, compila `arkhe-verify`, confere a inicialização do CLI e regenera o vetor determinístico de recuperação via `cargo run --locked --offline --quiet -p arkhe-afir --example afir_retrieval_vectors` (validando `status == PASS` e `signed_wire_bytes == 3449`). O resultado deve coincidir byte a byte (`cmp`) com o vetor dourado canônico `tests/vectors/afir_retrieval_v1.json` do checkout, e o script também calcula o `sha256sum` do vetor gerado e dos vetores canônicos `tests/vectors/afir_mldsa65_v1.json` e `tests/vectors/akg_unified_v1.json`. A implementação AFiR desse perfil vive na crate `arkhe-afir` (`p2p/crates/l2-provenance/arkhe-afir`, derivando a chave de teste ML-DSA-65 a partir de uma semente fixa de 32 bytes) e publica os campos JSON `status`, `profile`, `seed_hex`, `public_key_hex`, `receipt`, `verified_payload_hex`, `source_base_url` e `signed_wire_bytes`. O formato binário de recuperação AFiR v1 tem 3.449 bytes, com 140 bytes de payload e 3.309 bytes de assinatura ML-DSA-65. Esses tamanhos constam no perfil Rust.
 
 ## Compilar o módulo WASM
 
