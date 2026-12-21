@@ -55,8 +55,8 @@ fi
 cargo test --locked --offline -p arkhe-verify-core -p arkhe-verify-cli -p arkhe-verify-wasm
 cargo build --locked --offline -p arkhe-verify-cli --bin arkhe-verify
 /scratch/target/debug/arkhe-verify --help
-cargo run --locked --offline --quiet -p arkhe-verify-core --example afir_retrieval_vectors > /scratch/afir-retrieval-v1.json
-cmp /scratch/afir-retrieval-v1.json verification/vectors/afir/afir-retrieval-v1.json
+cargo run --locked --offline --quiet -p arkhe-afir --example afir_retrieval_vectors > /scratch/afir-retrieval-v1.json
+cmp /scratch/afir-retrieval-v1.json tests/vectors/afir_retrieval_v1.json
 sha256sum /scratch/afir-retrieval-v1.json
 if [ "$ARKHE_BUILD_WASM" = 1 ]; then
     cargo build --locked --offline -p arkhe-verify-wasm --target wasm32-unknown-unknown --release
