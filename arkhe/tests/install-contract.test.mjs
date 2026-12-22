@@ -233,6 +233,7 @@ test('Makefile raiz expõe pipeline de 7 estágios (1–6 + pipeline-local) e ar
 
   const makefile = readFileSync(makefilePath, 'utf8');
   const requiredTargets = [
+    'bootstrap',
     'validate',
     'compile',
     'test',
@@ -256,6 +257,47 @@ test('Makefile raiz expõe pipeline de 7 estágios (1–6 + pipeline-local) e ar
       `Makefile deve definir a regra '${target}:'`,
     );
   }
+
+  const bootstrapBlockMatch = makefile.match(/^bootstrap:[^\n]*\n((?:\t[^\n]*\n?)+)/m);
+  assert.ok(bootstrapBlockMatch, 'Makefile deve definir receita não vazia para o alvo bootstrap:');
+  const bootstrapRecipe = bootstrapBlockMatch[1];
+  assert.match(
+    bootstrapRecipe,
+    /cargo\s+\$\(CARGO_TOOLCHAIN\)\s+fetch\s+--manifest-path\s+\$\(CARGO_MANIFEST\)\s+--locked/,
+    'Alvo bootstrap deve executar cargo $(CARGO_TOOLCHAIN) fetch --manifest-path $(CARGO_MANIFEST) --locked',
+  );
+  assert.match(
+    bootstrapRecipe,
+    /npm\s+--prefix\s+arkhe\s+ci\s+--ignore-scripts\s+--no-audit\s+--no-fund/,
+    'Alvo bootstrap deve executar npm --prefix arkhe ci --ignore-scripts --no-audit --no-fund',
+  );
+  assert.match(
+    makefile,
+    /^VENV_DIR\s*:=\s*arkhe\/\.venv\b/m,
+    'Makefile deve definir VENV_DIR := arkhe/.venv',
+  );
+  assert.match(
+    bootstrapRecipe,
+    /\[\s*!\s*-x\s+\$\(VENV_PYTHON\)\s*\][\s\S]*\$\(PYTHON\)\s+-m\s+venv\s+\$\(VENV_DIR\)/,
+    'Alvo bootstrap deve criar arkhe/.venv ($(VENV_DIR)) de forma idempotente quando $(VENV_PYTHON) não existir',
+  );
+  assert.match(
+    bootstrapRecipe,
+    /\$\(VENV_PYTHON\)\s+-m\s+pip\s+install\s+-r\s+arkhe\/python\/requirements\.txt/,
+    'Alvo bootstrap deve instalar arkhe/python/requirements.txt em arkhe/.venv de forma idempotente',
+  );
+
+  const rootReadme = readFileSync(resolve(REPO_ROOT, 'README.md'), 'utf8');
+  assert.match(
+    rootReadme,
+    /\bmake\s+bootstrap\b/,
+    'README.md deve documentar make bootstrap',
+  );
+  assert.match(
+    rootReadme,
+    /\bmake\s+pipeline-local\b/,
+    'README.md deve documentar make pipeline-local',
+  );
 
   assert.match(
     makefile,

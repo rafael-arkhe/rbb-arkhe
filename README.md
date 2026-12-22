@@ -209,19 +209,16 @@ São resultados de execução do protótipo local em runner Windows. Não são b
 
 ### Executar o conjunto completo
 
-O caminho validado pelo runner utiliza **PowerShell 7, Rust 1.96.0, Python 3.14 e Node 22 com npm 10.9.9**. Rust/rustup, Node/npm e Python precisam estar instalados. A primeira execução baixa dependências dos registros correspondentes.
+A partir da raiz do checkout, prepare o ambiente local de forma idempotente e execute o pipeline completo (estágios fail-closed 1–6) com o `Makefile` canônico:
 
-A partir da raiz do checkout, no PowerShell:
-
-```powershell
-npm.cmd install --global npm@10.9.9 --ignore-scripts --no-audit --no-fund
-python -m venv arkhe/.venv
-.\arkhe\.venv\Scripts\python.exe -m pip install -r arkhe/python/requirements.txt
-rustup toolchain install 1.96.0 --profile minimal --component clippy
-pwsh -NoProfile -File arkhe/run-tests.ps1 -Python ".\arkhe\.venv\Scripts\python.exe" -InstallNodeDependencies
+```bash
+make bootstrap
+make pipeline-local
 ```
 
-O runner verifica os vetores existentes, executa os testes Rust, compila o exemplo de assinatura, executa a EVM local e roda Clippy. Logs e resultado estruturado são gravados em `arkhe/test-results/`, diretório ignorado pelo Git. Nas repetições, a instalação Node pode ser omitida se as dependências já estiverem disponíveis.
+`make bootstrap` pré-aquece as dependências Rust travadas por `Cargo.lock` (`cargo fetch --locked`), instala as dependências Node.js com `npm ci` e cria/popula `arkhe/.venv` somente quando necessário. Em seguida, `make pipeline-local` verifica os vetores existentes, executa os testes Rust, compila o exemplo de assinatura, executa a EVM local, valida custódia e roda Clippy com `-D warnings`. Logs e resultado estruturado são gravados em `arkhe/test-results/`, diretório ignorado pelo Git.
+
+> **Nota para Windows/PowerShell:** sem GNU Make disponível, o caminho equivalente validado pelo runner utiliza PowerShell 7, Rust 1.96.0, Python 3.14 e Node 22 (`npm 10.9.9`) com `pwsh -NoProfile -File arkhe/run-tests.ps1 -InstallNodeDependencies`.
 
 O ambiente EVM de teste usa **solc 0.8.30, alvo Shanghai e chain ID 1337**. Esses parâmetros são do laboratório local, não a configuração declarada da RBB. O lockfile preserva o caráter opcional de `fsevents`, exclusivo do macOS, para permitir instalação limpa no Windows.
 

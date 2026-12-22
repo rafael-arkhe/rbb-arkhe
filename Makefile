@@ -16,7 +16,20 @@ RUFF ?= ruff
 RUN_TESTS_FLAGS ?=
 CARGO_TOOLCHAIN := $(shell if [ -n "$${ARKHE_RUST_TOOLCHAIN:-}" ]; then echo "+$${ARKHE_RUST_TOOLCHAIN}"; elif command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -q '^1\.96\.0'; then echo "+1.96.0"; fi)
 
-.PHONY: validate compile test package verify install pipeline-local
+.PHONY: bootstrap validate compile test package verify install pipeline-local
+
+# Pré-aquecimento idempotente do ambiente local (Rust travado + Node.js + Python .venv)
+bootstrap:
+	cargo $(CARGO_TOOLCHAIN) fetch --manifest-path $(CARGO_MANIFEST) --locked
+	npm --prefix arkhe ci --ignore-scripts --no-audit --no-fund
+	@if [ ! -x $(VENV_PYTHON) ]; then \
+		$(PYTHON) -m venv $(VENV_DIR); \
+	fi
+	@if ! $(VENV_PYTHON) -c "import eth_abi, Crypto, blake3" >/dev/null 2>&1; then \
+		$(VENV_PYTHON) -m pip install -r arkhe/python/requirements.txt; \
+	fi
+	$(VENV_PYTHON) -c "import eth_abi, Crypto, blake3"
+	node --check arkhe/custody/cli.mjs
 
 # Estágio 1 — validação estrutural, sintaxe, lint Python, guardrails do hub e Clippy fail-closed
 validate:
