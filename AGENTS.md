@@ -46,9 +46,20 @@ pre-commit run --all-files
 
 Workflow de CI: job `execution` em `.github/workflows/arkhe-tests.yml`.
 
-O diretório `arkhe/` contém os vetores de referência Python, o núcleo Rust (`arkhe/protocol`) e os testes Node.js/EVM (`arkhe/package.json`):
+O diretório `arkhe/` contém os vetores de referência Python, o núcleo Rust (`arkhe/protocol`) e os testes Node.js/EVM (`arkhe/package.json`). O `Makefile` na raiz orquestra o pipeline local canônico de 7 estágios (`validate`, `compile`, `test`, `package`, `verify`, `install`, `pipeline-local`) reutilizando `arkhe/run-tests.sh`:
 
 ```bash
+# Pipeline local completo de 7 estágios (fail-closed)
+make pipeline-local
+
+# Estágios individuais do Makefile raiz
+make validate
+make compile
+make test
+make package
+make verify
+make install
+
 # Suíte completa em Linux/Unix (Python + Rust + Node/EVM + Clippy)
 bash arkhe/run-tests.sh
 
