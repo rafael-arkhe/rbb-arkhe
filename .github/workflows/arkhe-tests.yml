@@ -3,9 +3,9 @@ name: Arkhe local protocol and EVM
 on:
   push:
     branches: [master]
-    paths: ["arkhe/**", "ops/verification/wsl/README.md", ".github/workflows/arkhe-tests.yml"]
+    paths: ["Makefile", "arkhe/**", "ops/verification/wsl/README.md", ".github/workflows/arkhe-tests.yml"]
   pull_request:
-    paths: ["arkhe/**", "ops/verification/wsl/README.md", ".github/workflows/arkhe-tests.yml"]
+    paths: ["Makefile", "arkhe/**", "ops/verification/wsl/README.md", ".github/workflows/arkhe-tests.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -33,15 +33,24 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+          cache: "npm"
+          cache-dependency-path: arkhe/package-lock.json
       - name: Pin npm for reproducible clean installs
         run: npm install --global npm@10.9.9 --ignore-scripts --no-audit --no-fund
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+          cache: "pip"
+          cache-dependency-path: arkhe/python/requirements.txt
       - name: Install fixed Python test tools
         run: python -m pip install -r arkhe/python/requirements.txt
       - name: Install Rust toolchain
         run: rustup toolchain install 1.96.0 --profile minimal --component clippy
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: arkhe/protocol -> target
+          shared-key: arkhe-rbb-protocol-windows
       - name: Execute standalone tests
         shell: pwsh
         run: ./arkhe/run-tests.ps1 -InstallNodeDependencies
@@ -69,15 +78,24 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+          cache: "npm"
+          cache-dependency-path: arkhe/package-lock.json
       - name: Pin npm for reproducible clean installs
         run: npm install --global npm@10.9.9 --ignore-scripts --no-audit --no-fund
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+          cache: "pip"
+          cache-dependency-path: arkhe/python/requirements.txt
       - name: Install fixed Python test tools
         run: python3 -m pip install -r arkhe/python/requirements.txt
       - name: Install Rust toolchain
         run: rustup toolchain install 1.96.0 --profile minimal --component clippy
+      - name: Cache Rust dependencies (Linux)
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: arkhe/protocol -> target
+          shared-key: arkhe-rbb-protocol-linux
       - name: Execute standalone tests (Linux)
         shell: bash
         run: bash arkhe/run-tests.sh --install-node-dependencies
