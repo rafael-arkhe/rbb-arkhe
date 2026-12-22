@@ -46,24 +46,20 @@ pre-commit run --all-files
 
 Workflow de CI: jobs `execution` (Windows) e `execution-linux` (Linux) em `.github/workflows/arkhe-tests.yml`, com caches travados por lockfile (`Swatinem/rust-cache`, `setup-node` `cache: 'npm'` e `setup-python` `cache: 'pip'`).
 
-O `Makefile` na raiz expõe o pipeline canônico fail-closed de estágios `1–6` (`validate`, `compile`, `test`, `package`, `verify`, `install`) e o alvo agregado `pipeline-local` para validação completa antes de qualquer PR/merge (inclusive com billing do GitHub Actions bloqueado):
+O `Makefile` na raiz expõe o pipeline canônico fail-closed de estágios `1–6` (`validate`, `compile`, `test`, `package`, `verify`, `install`) e o alvo agregado `pipeline-local` para validação completa antes de qualquer PR/merge (inclusive com billing do GitHub Actions bloqueado), reutilizando `arkhe/run-tests.sh` no estágio `verify`:
 
 ```bash
 # Pipeline local completo (estágios 1–6 fail-closed em sequência)
 make pipeline-local
 
 # Estágios individuais
-make validate   # ruff, guardrails do hub (quando ../arkhe presente) e cargo clippy --locked
-make compile    # cargo build --examples --locked (rbb-pqc)
+make validate   # bash -n, cargo metadata, ruff, guardrails do hub (quando ../arkhe presente) e cargo clippy --locked
+make compile    # cargo build --lib --examples --locked (rbb-pqc)
 make test       # cargo test --locked + npm --prefix arkhe test
-make package    # arkhe/custody/evm-pilot.mjs
-make verify     # arkhe/custody/cli.mjs verify + arkhe/custody/benchmark.mjs 1000
-make install    # npm --prefix arkhe ci --ignore-scripts --no-audit --no-fund
-```
+make package    # cargo package --list + arkhe/custody/evm-pilot.mjs
+make verify     # arkhe/custody/cli.mjs verify + arkhe/custody/benchmark.mjs 1000 + bash arkhe/run-tests.sh
+make install    # npm --prefix arkhe ci --ignore-scripts --no-audit --no-fund + validação do venv Python e CLI
 
-O diretório `arkhe/` contém os vetores de referência Python, o núcleo Rust (`arkhe/protocol`) e os testes Node.js/EVM (`arkhe/package.json`):
-
-```bash
 # Suíte completa em Linux/Unix (Python + Rust + Node/EVM + Clippy)
 bash arkhe/run-tests.sh
 

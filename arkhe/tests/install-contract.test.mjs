@@ -271,6 +271,7 @@ test('Makefile raiz expõe pipeline de 7 estágios (1–6 + pipeline-local) e ar
   assert.match(makefile, /arkhe\/custody\/evm-pilot\.mjs/, 'Estágio package deve executar arkhe/custody/evm-pilot.mjs');
   assert.match(makefile, /arkhe\/custody\/cli\.mjs\s+verify/, 'Estágio verify deve executar arkhe/custody/cli.mjs verify');
   assert.match(makefile, /arkhe\/custody\/benchmark\.mjs\s+1000/, 'Estágio verify deve executar arkhe/custody/benchmark.mjs 1000');
+  assert.match(makefile, /arkhe\/run-tests\.sh/, 'Estágio verify deve reutilizar arkhe/run-tests.sh');
   assert.match(
     makefile,
     /npm\s+--prefix\s+arkhe\s+ci\s+--ignore-scripts\s+--no-audit\s+--no-fund/,
