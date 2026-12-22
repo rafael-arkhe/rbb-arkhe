@@ -226,3 +226,46 @@ test('scripts/verify-afir-wsl.ps1 and ops/verification/wsl/README.md align with 
     'ops/verification/wsl/README.md must not reference obsolete afir-retrieval-v1.json',
   );
 });
+
+test('root Makefile declares the 7-stage local pipeline contract', () => {
+  const makefilePath = resolve(REPO_ROOT, 'Makefile');
+  assert.ok(existsSync(makefilePath), 'root Makefile must exist');
+
+  const makefile = readFileSync(makefilePath, 'utf8');
+  const requiredTargets = [
+    'validate',
+    'compile',
+    'test',
+    'package',
+    'verify',
+    'install',
+    'pipeline-local',
+  ];
+
+  const phonyLines = [...makefile.matchAll(/^\.PHONY\s*:\s*(.+)$/gm)].map((m) => m[1]);
+  assert.ok(phonyLines.length > 0, 'root Makefile must declare .PHONY targets');
+  const phonyTargets = new Set(phonyLines.join(' ').trim().split(/\s+/));
+
+  for (const target of requiredTargets) {
+    assert.ok(
+      phonyTargets.has(target),
+      `root Makefile .PHONY must include required target: ${target}`,
+    );
+    assert.match(
+      makefile,
+      new RegExp(`^${target}\\s*:`, 'm'),
+      `root Makefile must define target rule: ${target}:`,
+    );
+  }
+
+  const pipelineMatch = makefile.match(/^pipeline-local\s*:\s*(.*)$/m);
+  assert.ok(pipelineMatch, 'root Makefile must define pipeline-local target');
+  const pipelineDeps = new Set(pipelineMatch[1].trim().split(/\s+/).filter(Boolean));
+  for (const stage of ['validate', 'compile', 'test', 'package', 'verify', 'install']) {
+    assert.ok(
+      pipelineDeps.has(stage),
+      `pipeline-local must chain required stage: ${stage}`,
+    );
+  }
+});
+
