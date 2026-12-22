@@ -227,9 +227,9 @@ test('scripts/verify-afir-wsl.ps1 and ops/verification/wsl/README.md align with 
   );
 });
 
-test('root Makefile declares the 7-stage local pipeline contract', () => {
+test('Makefile raiz expõe pipeline de 7 estágios (1–6 + pipeline-local) e arkhe-tests.yml declara cache por lockfile', () => {
   const makefilePath = resolve(REPO_ROOT, 'Makefile');
-  assert.ok(existsSync(makefilePath), 'root Makefile must exist');
+  assert.ok(existsSync(makefilePath), 'Makefile canônico deve existir na raiz do repositório');
 
   const makefile = readFileSync(makefilePath, 'utf8');
   const requiredTargets = [
@@ -242,30 +242,88 @@ test('root Makefile declares the 7-stage local pipeline contract', () => {
     'pipeline-local',
   ];
 
-  const phonyLines = [...makefile.matchAll(/^\.PHONY\s*:\s*(.+)$/gm)].map((m) => m[1]);
-  assert.ok(phonyLines.length > 0, 'root Makefile must declare .PHONY targets');
-  const phonyTargets = new Set(phonyLines.join(' ').trim().split(/\s+/));
-
+  const phonyLine = makefile.match(/^\.PHONY:\s*(.+)$/m);
+  assert.ok(phonyLine, 'Makefile deve declarar .PHONY com os estágios do pipeline');
   for (const target of requiredTargets) {
-    assert.ok(
-      phonyTargets.has(target),
-      `root Makefile .PHONY must include required target: ${target}`,
+    assert.match(
+      phonyLine[1],
+      new RegExp(`\\b${target}\\b`),
+      `Makefile .PHONY deve declarar o alvo '${target}'`,
     );
     assert.match(
       makefile,
-      new RegExp(`^${target}\\s*:`, 'm'),
-      `root Makefile must define target rule: ${target}:`,
+      new RegExp(`^${target}:`, 'm'),
+      `Makefile deve definir a regra '${target}:'`,
     );
   }
 
-  const pipelineMatch = makefile.match(/^pipeline-local\s*:\s*(.*)$/m);
-  assert.ok(pipelineMatch, 'root Makefile must define pipeline-local target');
-  const pipelineDeps = new Set(pipelineMatch[1].trim().split(/\s+/).filter(Boolean));
-  for (const stage of ['validate', 'compile', 'test', 'package', 'verify', 'install']) {
-    assert.ok(
-      pipelineDeps.has(stage),
-      `pipeline-local must chain required stage: ${stage}`,
-    );
-  }
+  assert.match(
+    makefile,
+    /^pipeline-local:\s*validate\s+compile\s+test\s+package\s+verify\s+install\b/m,
+    'pipeline-local deve encadear os estágios fail-closed 1–6 em ordem (validate compile test package verify install)',
+  );
+  assert.match(makefile, /\bruff\b/, 'Estágio validate deve executar ruff');
+  assert.match(makefile, /audit_guardrails\.py/, 'Estágio validate deve referenciar audit_guardrails.py');
+  assert.match(makefile, /cargo[^\n]*clippy[^\n]*--locked/, 'Estágio validate deve executar cargo clippy --locked');
+  assert.match(makefile, /cargo[^\n]*build[^\n]*--examples[^\n]*--locked/, 'Estágio compile deve executar cargo build --examples --locked');
+  assert.match(makefile, /cargo[^\n]*test[^\n]*--locked/, 'Estágio test deve executar cargo test --locked');
+  assert.match(makefile, /npm\s+--prefix\s+arkhe\s+test/, 'Estágio test deve executar npm --prefix arkhe test');
+  assert.match(makefile, /arkhe\/custody\/evm-pilot\.mjs/, 'Estágio package deve executar arkhe/custody/evm-pilot.mjs');
+  assert.match(makefile, /arkhe\/custody\/cli\.mjs\s+verify/, 'Estágio verify deve executar arkhe/custody/cli.mjs verify');
+  assert.match(makefile, /arkhe\/custody\/benchmark\.mjs\s+1000/, 'Estágio verify deve executar arkhe/custody/benchmark.mjs 1000');
+  assert.match(makefile, /arkhe\/run-tests\.sh/, 'Estágio verify deve reutilizar arkhe/run-tests.sh');
+  assert.match(
+    makefile,
+    /npm\s+--prefix\s+arkhe\s+ci\s+--ignore-scripts\s+--no-audit\s+--no-fund/,
+    'Estágio install deve executar npm --prefix arkhe ci --ignore-scripts --no-audit --no-fund',
+  );
+  assert.doesNotMatch(
+    makefile,
+    /^\s*export\s+ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=/m,
+    'Makefile não deve exportar globalmente ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS',
+  );
+
+  const workflowPath = resolve(REPO_ROOT, '.github/workflows/arkhe-tests.yml');
+  const workflow = readFileSync(workflowPath, 'utf8');
+
+  const rustCacheMatches = workflow.match(/uses:\s*Swatinem\/rust-cache@[0-9a-f]{40}\b/g) ?? [];
+  assert.equal(
+    rustCacheMatches.length,
+    2,
+    'arkhe-tests.yml deve declarar Swatinem/rust-cache fixado por SHA-40 nos jobs Windows e Linux',
+  );
+
+  const rustWorkspaceMatches = workflow.match(/workspaces:\s*['"]?arkhe\/protocol\b/g) ?? [];
+  assert.equal(
+    rustWorkspaceMatches.length,
+    2,
+    'arkhe-tests.yml deve apontar workspaces do rust-cache para arkhe/protocol nos jobs Windows e Linux',
+  );
+
+  const npmCacheMatches = workflow.match(/cache:\s*['"]?npm['"]?/g) ?? [];
+  assert.equal(
+    npmCacheMatches.length,
+    2,
+    'arkhe-tests.yml deve declarar cache: npm no setup-node nos jobs Windows e Linux',
+  );
+  const npmLockMatches = workflow.match(/cache-dependency-path:\s*['"]?arkhe\/package-lock\.json['"]?/g) ?? [];
+  assert.equal(
+    npmLockMatches.length,
+    2,
+    'arkhe-tests.yml deve travar cache npm em arkhe/package-lock.json nos jobs Windows e Linux',
+  );
+
+  const pipCacheMatches = workflow.match(/cache:\s*['"]?pip['"]?/g) ?? [];
+  assert.equal(
+    pipCacheMatches.length,
+    2,
+    'arkhe-tests.yml deve declarar cache: pip no setup-python nos jobs Windows e Linux',
+  );
+  const pipReqMatches = workflow.match(/cache-dependency-path:\s*['"]?arkhe\/python\/requirements\.txt['"]?/g) ?? [];
+  assert.equal(
+    pipReqMatches.length,
+    2,
+    'arkhe-tests.yml deve travar cache pip em arkhe/python/requirements.txt nos jobs Windows e Linux',
+  );
 });
 

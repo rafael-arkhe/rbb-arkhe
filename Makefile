@@ -1,47 +1,64 @@
-# Arkhe-RBB — Makefile raiz de 7 estágios (contrato fail-closed)
-# Alvos canônicos: validate, compile, test, package, verify, install, pipeline-local
+# Arkhe-RBB — Makefile canônico da raiz (pipeline local de 7 estágios: 1–6 + pipeline-local)
+# Alinhado a arkhe/run-tests.sh. O estágio 7 (deploy) permanece estritamente remoto
+# e condicionado aos portões de verify.
 
 SHELL := /usr/bin/env bash
 .SHELLFLAGS := --norc --noprofile -euo pipefail -c
 
+CARGO_MANIFEST := arkhe/protocol/Cargo.toml
+CARGO_FEATURES := rbb-pqc
+ARKHE_HUB_ROOT ?= ../arkhe
 PYTHON ?= python3
 VENV_DIR := arkhe/.venv
 VENV_PYTHON := $(VENV_DIR)/bin/python
-CARGO ?= cargo
-CARGO_MANIFEST := arkhe/protocol/Cargo.toml
-CARGO_TOOLCHAIN := $(shell if [ -n "$${ARKHE_RUST_TOOLCHAIN:-}" ]; then echo "+$${ARKHE_RUST_TOOLCHAIN}"; elif command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -q '^1\.96\.0'; then echo "+1.96.0"; fi)
-NPM ?= npm
-NODE ?= node
+UV ?= uv
+RUFF ?= ruff
 RUN_TESTS_FLAGS ?=
+CARGO_TOOLCHAIN := $(shell if [ -n "$${ARKHE_RUST_TOOLCHAIN:-}" ]; then echo "+$${ARKHE_RUST_TOOLCHAIN}"; elif command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -q '^1\.96\.0'; then echo "+1.96.0"; fi)
 
 .PHONY: validate compile test package verify install pipeline-local
 
+# Estágio 1 — validação estrutural, sintaxe, lint Python, guardrails do hub e Clippy fail-closed
 validate:
-	@if [ -e arkhe-agi-p2p ]; then \
+	@if [ -e 'arkhe-agi-p2p' ]; then \
 		echo "ERRO: O diretório órfão 'arkhe-agi-p2p/' não pode existir neste repositório. A pilha P2P canônica reside em rafael-arkhe/arkhe-chain/p2p/." >&2; \
 		exit 1; \
 	fi
 	bash -n arkhe/run-tests.sh
-	$(CARGO) $(CARGO_TOOLCHAIN) metadata --manifest-path $(CARGO_MANIFEST) --no-deps --format-version 1 >/dev/null
-
-compile:
-	$(CARGO) $(CARGO_TOOLCHAIN) build --manifest-path $(CARGO_MANIFEST) --lib --examples --features rbb-pqc --locked
-
-test:
-	@if [ ! -d arkhe/node_modules ]; then \
-		$(NPM) --prefix arkhe ci --ignore-scripts --no-audit --no-fund; \
+	cargo $(CARGO_TOOLCHAIN) metadata --manifest-path $(CARGO_MANIFEST) --no-deps --format-version 1 >/dev/null
+	$(RUFF) check --select E9,F63,F7,F82 .
+	@if [ -f "$(ARKHE_HUB_ROOT)/tools/scripts/audit_guardrails.py" ]; then \
+		$(UV) run --no-project --with pyyaml $(PYTHON) $(ARKHE_HUB_ROOT)/tools/scripts/audit_guardrails.py --repo-root .; \
+		$(UV) run --no-project --with pyyaml $(PYTHON) $(ARKHE_HUB_ROOT)/tools/scripts/validate_workflows.py --repo-root .; \
+		$(UV) run --no-project --with pyyaml $(PYTHON) $(ARKHE_HUB_ROOT)/tools/scripts/ci_supply_chain_guard.py --repo-root .; \
+	else \
+		echo "Aviso: hub $(ARKHE_HUB_ROOT) indisponível localmente; pulando audit_guardrails.py." >&2; \
 	fi
-	$(CARGO) $(CARGO_TOOLCHAIN) test --manifest-path $(CARGO_MANIFEST) --features rbb-pqc --locked
-	$(NPM) --prefix arkhe test
+	cargo $(CARGO_TOOLCHAIN) clippy --manifest-path $(CARGO_MANIFEST) --features $(CARGO_FEATURES) --lib --tests --examples --locked -- -D warnings
 
+# Estágio 2 — compilação travada da biblioteca e exemplos/fixtures Rust
+compile:
+	cargo $(CARGO_TOOLCHAIN) build --manifest-path $(CARGO_MANIFEST) --lib --examples --features $(CARGO_FEATURES) --locked
+
+# Estágio 3 — testes determinísticos Rust e suíte Node.js/EVM (paridade com arkhe/run-tests.sh)
+test:
+	cargo $(CARGO_TOOLCHAIN) test --manifest-path $(CARGO_MANIFEST) --features $(CARGO_FEATURES) --locked
+	@if [ ! -d arkhe/node_modules ]; then npm --prefix arkhe ci --ignore-scripts --no-audit --no-fund; fi
+	npm --prefix arkhe test
+
+# Estágio 4 — validação do pacote Rust e empacotamento reproduzível de custódia EVM local
 package:
-	$(CARGO) $(CARGO_TOOLCHAIN) build --manifest-path $(CARGO_MANIFEST) --examples --features rbb-pqc --locked
-	$(CARGO) $(CARGO_TOOLCHAIN) package --list --manifest-path $(CARGO_MANIFEST) --allow-dirty >/dev/null
+	cargo $(CARGO_TOOLCHAIN) package --list --manifest-path $(CARGO_MANIFEST) --allow-dirty >/dev/null
+	rm -rf arkhe/test-results/custody
+	ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1 node arkhe/custody/evm-pilot.mjs
 
+# Estágio 5 — verificação fail-closed do pacote de custódia, benchmark e suíte completa arkhe/run-tests.sh
 verify:
 	@if [ ! -d arkhe/node_modules ]; then \
-		$(NPM) --prefix arkhe ci --ignore-scripts --no-audit --no-fund; \
+		npm --prefix arkhe ci --ignore-scripts --no-audit --no-fund; \
 	fi
+	ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1 node arkhe/custody/cli.mjs verify arkhe/test-results/custody/package.json arkhe/test-results/custody/trust.json
+	node arkhe/custody/benchmark.mjs 1000
 	@if ! [ -x $(VENV_PYTHON) ] && ! $(PYTHON) -c "import eth_abi, Crypto, blake3" >/dev/null 2>&1; then \
 		$(PYTHON) -m venv $(VENV_DIR); \
 		$(VENV_PYTHON) -m pip install -r arkhe/python/requirements.txt; \
@@ -49,8 +66,9 @@ verify:
 	rm -rf arkhe/test-results/custody
 	bash arkhe/run-tests.sh $(RUN_TESTS_FLAGS)
 
+# Estágio 6 — instalação limpa e reproduzível de dependências Node.js e ambiente Python local
 install:
-	$(NPM) --prefix arkhe ci --ignore-scripts --no-audit --no-fund
+	npm --prefix arkhe ci --ignore-scripts --no-audit --no-fund
 	@if [ ! -x $(VENV_PYTHON) ]; then \
 		$(PYTHON) -m venv $(VENV_DIR); \
 	fi
@@ -58,6 +76,8 @@ install:
 		$(VENV_PYTHON) -m pip install -r arkhe/python/requirements.txt; \
 	fi
 	$(VENV_PYTHON) -c "import eth_abi, Crypto, blake3"
-	$(NODE) --check arkhe/custody/cli.mjs
+	node --check arkhe/custody/cli.mjs
 
+# Pipeline local completo (estágios 1–6 fail-closed; delegação canônica para uso com billing bloqueado)
 pipeline-local: validate compile test package verify install
+	@echo "=== Pipeline local Arkhe-RBB (estágios 1–6) concluído com sucesso! ==="
