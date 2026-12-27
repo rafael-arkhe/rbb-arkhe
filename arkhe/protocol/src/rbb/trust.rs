@@ -462,8 +462,56 @@ pub fn verify_attested_checkpoint_with_policy(
     assessment: &Assessment,
     votes: &[Vote],
     trust: &Trust,
-    _policy: &WitnessPolicy,
+    policy: &WitnessPolicy,
     now: Option<u64>,
 ) -> Result<CheckpointReport, Error> {
-    verify_attested_checkpoint(env, keyset, assessment, votes, trust, now)
+    trust.validate()?;
+    if trust.epoch < policy.min_epoch || assessment.epoch < policy.min_epoch {
+        return Err(Error::Binding);
+    }
+    if votes.len() > 4 {
+        return Err(Error::Quorum);
+    }
+
+    let mut trust_orgs = HashSet::new();
+    for witness in &trust.witnesses {
+        let (org_id, _) = policy.witnesses.get(&witness.id).ok_or(Error::Quorum)?;
+        if *org_id == [0; 32] {
+            return Err(Error::Binding);
+        }
+        if !trust_orgs.insert(*org_id) {
+            return Err(Error::Quorum);
+        }
+    }
+
+    let mut seen_witnesses = HashSet::new();
+    let mut seen_orgs = HashSet::new();
+    let mut eligible_votes = Vec::with_capacity(votes.len());
+    for vote in votes {
+        if !seen_witnesses.insert(vote.witness_id) {
+            return Err(Error::Quorum);
+        }
+        if !trust.witnesses.iter().any(|w| w.id == vote.witness_id) {
+            return Err(Error::Quorum);
+        }
+        let (org_id, revoked_at) = policy
+            .witnesses
+            .get(&vote.witness_id)
+            .ok_or(Error::Quorum)?;
+        if *org_id == [0; 32] || *org_id == env.header.org_id {
+            return Err(Error::Binding);
+        }
+        if revoked_at.is_some_and(|t| assessment.issued_at >= t) {
+            continue;
+        }
+        if !seen_orgs.insert(*org_id) {
+            return Err(Error::Quorum);
+        }
+        eligible_votes.push(vote.clone());
+    }
+    if eligible_votes.len() < 3 {
+        return Err(Error::Quorum);
+    }
+
+    verify_attested_checkpoint(env, keyset, assessment, &eligible_votes, trust, now)
 }

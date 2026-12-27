@@ -480,16 +480,10 @@ fn witness_policy_wrapper_rejects_same_org_and_revoked_witness() {
     revoked_later
         .witnesses
         .insert([12; 32], ([103; 32], Some(a.issued_at + 1)));
-    assert!(verify_attested_checkpoint_with_policy(
-        &e,
-        &k,
-        &a,
-        &v[..3],
-        &t,
-        &revoked_later,
-        None
-    )
-    .is_ok());
+    assert!(
+        verify_attested_checkpoint_with_policy(&e, &k, &a, &v[..3], &t, &revoked_later, None)
+            .is_ok()
+    );
 
     // Rejeita rollback de época (trust.epoch < policy.min_epoch).
     let mut rollback = valid_policy.clone();
