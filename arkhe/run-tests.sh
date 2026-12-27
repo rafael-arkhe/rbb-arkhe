@@ -113,6 +113,7 @@ if [ "$INSTALL_NODE_DEPS" -eq 1 ]; then
     invoke_stage "node-install" "$TASK_DIR" npm ci --ignore-scripts --no-audit --no-fund
 fi
 invoke_stage "python-reference" "$ROOT_DIR" "$PYTHON_BIN" arkhe/python/reference_vectors.py
+invoke_stage "python-reference-tests" "$ROOT_DIR" "$PYTHON_BIN" -m unittest discover -s arkhe/python -v
 invoke_stage "rust-tests" "$ROOT_DIR" cargo "${CARGO_TOOLCHAIN_ARGS[@]}" test --manifest-path arkhe/protocol/Cargo.toml --features rbb-pqc --locked
 invoke_stage "fixture-build" "$ROOT_DIR" cargo "${CARGO_TOOLCHAIN_ARGS[@]}" build --manifest-path arkhe/protocol/Cargo.toml --examples --features rbb-pqc --locked
 invoke_stage "evm-tests" "$TASK_DIR" npm test

@@ -78,7 +78,7 @@
       "source": "integration/arkhe-rbb/python/reference_vectors.py",
       "destination": "arkhe/python/reference_vectors.py",
       "source_sha256": "42618ff83226f1e5da5bdd9709cd5f35e8e40d520c5eb3ddc4e6d6d0ba870e27",
-      "adapted": false
+      "adapted": true
     },
     {
       "source": "integration/arkhe-rbb/python/requirements.txt",
