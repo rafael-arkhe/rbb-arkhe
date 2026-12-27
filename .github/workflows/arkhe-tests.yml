@@ -3,9 +3,9 @@ name: Arkhe local protocol and EVM
 on:
   push:
     branches: [master]
-    paths: ["Makefile", "arkhe/**", "ops/verification/wsl/README.md", ".github/workflows/arkhe-tests.yml"]
+    paths: ["Makefile", "arkhe/**", "ops/verification/wsl/**", ".github/workflows/arkhe-tests.yml"]
   pull_request:
-    paths: ["Makefile", "arkhe/**", "ops/verification/wsl/README.md", ".github/workflows/arkhe-tests.yml"]
+    paths: ["Makefile", "arkhe/**", "ops/verification/wsl/**", ".github/workflows/arkhe-tests.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -105,3 +105,21 @@ jobs:
         with:
           name: arkhe-test-results-linux
           path: arkhe/test-results/
+
+  stage2-cuda-regression:
+    name: Stage 2 CUDA Regression (CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pinned pytest
+        run: python3 -m pip install --no-cache-dir pytest==9.2.0
+      - name: Run Stage 2 CUDA WSL2 smoke regression suite (CPU)
+        run: make stage2-cuda-regression
