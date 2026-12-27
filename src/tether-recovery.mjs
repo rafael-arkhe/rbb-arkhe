@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import { link, lstat, mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -8,6 +8,8 @@ const token = "0xdac17f958d2ee523a2206206994597c13d831ec7";
 const transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const support = "https://cs.tether.to/TR";
 const topic = (address) => "0x" + address.toLowerCase().slice(2).padStart(64, "0");
+
+export const MAX_RPC_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 export const CLI_ERRORS_PT_BR = Object.freeze({
   usage:
@@ -17,6 +19,8 @@ export const CLI_ERRORS_PT_BR = Object.freeze({
     "Use uma URL RPC Ethereum HTTPS sem credenciais na seção de usuário/senha",
   rpcHttpError: (method, status) =>
     `O método RPC ${method} retornou HTTP ${status}`,
+  rpcResponseTooLarge: (maxBytes) =>
+    `A resposta RPC excedeu o limite máximo de ${maxBytes} bytes`,
   rpcNoUsableResult: (method) =>
     `O RPC não retornou um resultado utilizável para ${method}`,
   unconfirmedTransaction:
@@ -26,6 +30,130 @@ export const CLI_ERRORS_PT_BR = Object.freeze({
     "Era esperada exatamente uma transferência de USDt para o contrato do token",
   nonPositiveAmount: "O valor da transferência deve ser positivo",
 });
+
+export async function readJsonBounded(response, maxBytes = MAX_RPC_RESPONSE_BYTES) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+    throw new RangeError("maxBytes deve ser um inteiro positivo");
+  }
+  const contentLengthHeader = response?.headers?.get?.("content-length");
+  if (contentLengthHeader !== null && contentLengthHeader !== undefined && contentLengthHeader.trim() !== "") {
+    const declaredLength = Number(contentLengthHeader);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      await response.body?.cancel?.().catch(() => {});
+      throw new Error(CLI_ERRORS_PT_BR.rpcResponseTooLarge(maxBytes));
+    }
+  }
+
+  const chunks = [];
+  let total = 0;
+
+  if (response?.body && typeof response.body.getReader === "function") {
+    const reader = response.body.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const byteLength =
+          typeof value === "string" ? Buffer.byteLength(value, "utf8") : value.byteLength;
+        total += byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new Error(CLI_ERRORS_PT_BR.rpcResponseTooLarge(maxBytes));
+        }
+        chunks.push(typeof value === "string" ? Buffer.from(value, "utf8") : Buffer.from(value));
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  } else if (response?.body && typeof response.body[Symbol.asyncIterator] === "function") {
+    for await (const value of response.body) {
+      const byteLength =
+        typeof value === "string" ? Buffer.byteLength(value, "utf8") : value.byteLength;
+      total += byteLength;
+      if (total > maxBytes) {
+        throw new Error(CLI_ERRORS_PT_BR.rpcResponseTooLarge(maxBytes));
+      }
+      chunks.push(typeof value === "string" ? Buffer.from(value, "utf8") : Buffer.from(value));
+    }
+  } else if (typeof response?.arrayBuffer === "function") {
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      throw new Error(CLI_ERRORS_PT_BR.rpcResponseTooLarge(maxBytes));
+    }
+    total = buf.byteLength;
+    chunks.push(buf);
+  }
+
+  return JSON.parse(Buffer.concat(chunks, total).toString("utf8"));
+}
+
+async function syncDirectory(dir) {
+  let dirHandle;
+  try {
+    dirHandle = await open(dir, "r");
+    await dirHandle.sync();
+  } catch (err) {
+    if (
+      err?.code !== "EINVAL" &&
+      err?.code !== "EBADF" &&
+      err?.code !== "EPERM" &&
+      err?.code !== "EISDIR"
+    ) {
+      throw err;
+    }
+  } finally {
+    await dirHandle?.close().catch(() => {});
+  }
+}
+
+export async function writeFileAtomicExclusive(dir, name, contents) {
+  if (typeof name !== "string" || !name || basename(name) !== name || name === "." || name === "..") {
+    throw new Error(`Nome de arquivo inválido para escrita atômica: ${String(name)}`);
+  }
+  const targetPath = join(dir, name);
+  const tmpPath = join(dir, `.${name}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`);
+  let handle;
+  try {
+    handle = await open(tmpPath, "wx");
+    await handle.writeFile(contents, typeof contents === "string" ? "utf8" : undefined);
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+
+    try {
+      await link(tmpPath, targetPath);
+    } catch (err) {
+      if (err?.code === "ENOTSUP" || err?.code === "EOPNOTSUPP" || err?.code === "ENOSYS") {
+        let exists = false;
+        try {
+          await lstat(targetPath);
+          exists = true;
+        } catch (statErr) {
+          if (statErr?.code !== "ENOENT") throw statErr;
+        }
+        if (exists) {
+          const existErr = new Error(`EEXIST: arquivo já existe, '${targetPath}'`);
+          existErr.code = "EEXIST";
+          throw existErr;
+        }
+        await rename(tmpPath, targetPath);
+      } else {
+        throw err;
+      }
+    }
+
+    await unlink(tmpPath).catch((err) => {
+      if (err?.code !== "ENOENT") throw err;
+    });
+    await syncDirectory(dir);
+  } catch (err) {
+    if (handle) {
+      await handle.close().catch(() => {});
+    }
+    await unlink(tmpPath).catch(() => {});
+    throw err;
+  }
+}
 
 async function main() {
 const { values } = parseArgs({
