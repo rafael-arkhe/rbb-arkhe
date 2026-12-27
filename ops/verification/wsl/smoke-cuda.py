@@ -70,7 +70,7 @@ ROW2:
 END:
     ret;
 }
-"""
+\0"""
 
 def main():
     try:
@@ -127,7 +127,23 @@ def main():
         call("cuCtxSynchronize")
         call("cuMemcpyDtoH_v2", output, dst, c.c_size_t(c.sizeof(output)))
     finally:
-        call("cuCtxDestroy_v2", context)
+        cleanup_errors = []
+        for fn_name, handle in (
+            ("cuMemFree_v2", dst),
+            ("cuMemFree_v2", src),
+            ("cuModuleUnload", module),
+        ):
+            if handle.value:
+                try:
+                    call(fn_name, handle)
+                except RuntimeError as exc:
+                    cleanup_errors.append(exc)
+        try:
+            call("cuCtxDestroy_v2", context)
+        except RuntimeError as exc:
+            cleanup_errors.append(exc)
+        if cleanup_errors and sys.exc_info()[0] is None:
+            raise cleanup_errors[0]
 
     actual = list(output)
     if not all(math.isclose(a, b, abs_tol=1e-6) for a, b in zip(actual, expected, strict=True)):
