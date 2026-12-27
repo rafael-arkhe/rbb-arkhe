@@ -22,7 +22,7 @@ class _FakeCudaDriver:
         self.expected_output = expected_output
         self.fail_on_launch = fail_on_launch
         self.calls = []
-        self._alloc_addrs = [0x4000, 0x5000]
+        self._alloc_addrs = [0x4000, 0x5000, 0x6000, 0x7000]
         self._alloc_idx = 0
 
     def cuInit(self, flags):
@@ -101,7 +101,7 @@ def test_smoke_cuda_calls_memfree_and_module_unload(capsys):
     smoke = _load_smoke_cuda()
     assert smoke.PTX.endswith(b"\0"), "PTX deve conter terminador nulo explícito"
 
-    expected = [0.4, 1.4, 0.0]
+    expected = [0.0, 3.0, 0.0]
     fake_cuda = _FakeCudaDriver(expected)
 
     with mock.patch.object(smoke.c, "CDLL", return_value=fake_cuda):
@@ -113,6 +113,8 @@ def test_smoke_cuda_calls_memfree_and_module_unload(capsys):
         if call[0] in {"cuMemFree_v2", "cuModuleUnload", "cuCtxDestroy_v2"}
     ]
     assert cleanup_calls == [
+        ("cuMemFree_v2", 0x7000),
+        ("cuMemFree_v2", 0x6000),
         ("cuMemFree_v2", 0x5000),
         ("cuMemFree_v2", 0x4000),
         ("cuModuleUnload", 0x2000),
@@ -124,11 +126,13 @@ def test_smoke_cuda_calls_memfree_and_module_unload(capsys):
 
 def test_smoke_cuda_cleans_up_on_kernel_launch_error():
     smoke = _load_smoke_cuda()
-    fake_cuda = _FakeCudaDriver([0.4, 1.4, 0.0], fail_on_launch=True)
+    fake_cuda = _FakeCudaDriver([0.0, 3.0, 0.0], fail_on_launch=True)
 
     with (
         mock.patch.object(smoke.c, "CDLL", return_value=fake_cuda),
-        pytest.raises(RuntimeError, match="cuLaunchKernel failed with code 700"),
+        pytest.raises(
+            RuntimeError, match="CUDA call cuLaunchKernel failed with status code 700"
+        ),
     ):
         smoke.main()
 
@@ -138,6 +142,8 @@ def test_smoke_cuda_cleans_up_on_kernel_launch_error():
         if call[0] in {"cuMemFree_v2", "cuModuleUnload", "cuCtxDestroy_v2"}
     ]
     assert cleanup_calls == [
+        ("cuMemFree_v2", 0x7000),
+        ("cuMemFree_v2", 0x6000),
         ("cuMemFree_v2", 0x5000),
         ("cuMemFree_v2", 0x4000),
         ("cuModuleUnload", 0x2000),
