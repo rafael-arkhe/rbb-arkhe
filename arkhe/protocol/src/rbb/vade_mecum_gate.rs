@@ -1,5 +1,7 @@
-//! Construção determinística de `ConstitutionGraph` e motor de avaliação
-//! fail-closed do `ContainmentGate` para o Vade Mecum Jurídico-Normativo.
+//! Construção do `ConstitutionGraph` e motor de avaliação fail-closed do `ContainmentGate`.
+//!
+//! Mantém a superfície pública canônica em `arkhe_rbb_core::rbb::vade_mecum`,
+//! isolando a avaliação determinística de conformidade regimental (REQ-POL-01 a REQ-POL-04).
 
 use super::vade_mecum::{
     blake3_domain, validate_text, write_str, write_u16, write_u64, ActFacts, ConstitutionGraph,

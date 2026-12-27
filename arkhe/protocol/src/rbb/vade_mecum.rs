@@ -368,11 +368,7 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     out
 }
 
-pub(super) fn validate_text(
-    value: &str,
-    max_len: usize,
-    label: &'static str,
-) -> Result<(), Error> {
+pub(super) fn validate_text(value: &str, max_len: usize, label: &'static str) -> Result<(), Error> {
     if value.len() > max_len {
         return Err(Error::ResourceLimit);
     }
