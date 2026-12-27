@@ -192,7 +192,8 @@ pub struct Trust {
 
 impl Trust {
     /// Valida invariantes mínimos da âncora de confiança externa (fail-closed contra
-    /// configurações vazias, testemunhas duplicadas ou chaves malformadas).
+    /// configurações vazias, downgrade de época, testemunhas duplicadas, chaves
+    /// malformadas ou concentração institucional abaixo de `min_distinct_orgs`).
     pub fn validate(&self) -> Result<(), Error> {
         for field in [
             &self.config_digest,
@@ -207,17 +208,19 @@ impl Trust {
                 return Err(Error::Binding);
             }
         }
-        if self.registry == [0; 20] || self.anchor == [0; 20] {
+        if self.registry == [0; 20] || self.anchor == [0; 20] || self.epoch < self.min_epoch {
             return Err(Error::Binding);
         }
-        if self.witnesses.len() != 4 {
+        if self.witnesses.len() != 4 || self.min_distinct_orgs < 3 {
             return Err(Error::Quorum);
         }
         let mut identities = HashSet::new();
         let mut ed_keys = HashSet::new();
         let mut ml_keys = HashSet::new();
+        let mut active_orgs = HashSet::new();
         for witness in &self.witnesses {
             if witness.id == [0; 32]
+                || witness.org_id == [0; 32]
                 || witness.key.ed25519 == [0; 32]
                 || witness.key.mldsa.len() != ML_DSA_44_PK_LEN
                 || !identities.insert(witness.id)
@@ -226,6 +229,12 @@ impl Trust {
             {
                 return Err(Error::Quorum);
             }
+            if witness.revoked_at.is_none() {
+                active_orgs.insert(witness.org_id);
+            }
+        }
+        if active_orgs.len() < self.min_distinct_orgs as usize {
+            return Err(Error::Quorum);
         }
         Ok(())
     }
@@ -417,6 +426,7 @@ pub fn verify_attested_checkpoint(
     )?;
     let digest = assessment.digest(env)?;
     let mut seen = HashSet::new();
+    let mut distinct_orgs = HashSet::new();
     for vote in votes {
         if !seen.insert(vote.witness_id) {
             return Err(Error::Quorum);
@@ -426,6 +436,12 @@ pub fn verify_attested_checkpoint(
             .iter()
             .find(|w| w.id == vote.witness_id)
             .ok_or(Error::Quorum)?;
+        if witness
+            .revoked_at
+            .is_some_and(|t| assessment.issued_at >= t)
+        {
+            return Err(Error::Quorum);
+        }
         verify_hybrid(
             &witness.key,
             &digest,
@@ -433,8 +449,9 @@ pub fn verify_attested_checkpoint(
             &vote.mldsa_signature,
             ATTEST_CONTEXT,
         )?;
+        distinct_orgs.insert(witness.org_id);
     }
-    if seen.len() < 3 {
+    if seen.len() < 3 || distinct_orgs.len() < trust.min_distinct_orgs as usize {
         return Err(Error::Quorum);
     }
     Ok(CheckpointReport {

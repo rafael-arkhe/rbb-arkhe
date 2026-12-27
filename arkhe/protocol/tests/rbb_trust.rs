@@ -455,15 +455,10 @@ fn witness_quorum_rejects_same_org_revoked_witness_and_epoch_downgrade() {
         Err(Error::Quorum)
     );
     let three_distinct_org_votes = vec![v[0].clone(), v[2].clone(), v[3].clone()];
-    assert!(verify_attested_checkpoint(
-        &e,
-        &k,
-        &a,
-        &three_distinct_org_votes,
-        &shared_org,
-        None
-    )
-    .is_ok());
+    assert!(
+        verify_attested_checkpoint(&e, &k, &a, &three_distinct_org_votes, &shared_org, None)
+            .is_ok()
+    );
 
     // Voto de testemunha revogada em ou antes de assessment.issued_at deve ser rejeitado.
     let mut revoked_one = t.clone();
