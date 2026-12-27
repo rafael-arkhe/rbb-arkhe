@@ -23,7 +23,7 @@ permissions:
 jobs:
   supply-chain-guard:
     name: CI Supply Chain Audit
-    uses: rafael-arkhe/arkhe/.github/workflows/reusable-ci-supply-chain-guard.yml@975f57638ba65f8072312bc70ed74c983705708c
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-ci-supply-chain-guard.yml@975f57638ba65f8072312bc70ed74c983705708c # main
     with:
       guard_ref: 975f57638ba65f8072312bc70ed74c983705708c
       artifact_name: ci-supply-chain-report-rbb-arkhe

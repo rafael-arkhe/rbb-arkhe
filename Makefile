@@ -17,7 +17,7 @@ RUFF ?= ruff
 RUN_TESTS_FLAGS ?=
 CARGO_TOOLCHAIN := $(shell if [ -n "$${ARKHE_RUST_TOOLCHAIN:-}" ]; then echo "+$${ARKHE_RUST_TOOLCHAIN}"; elif command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -q '^1\.96\.0'; then echo "+1.96.0"; fi)
 
-.PHONY: bootstrap validate compile test package verify install pipeline-local stage2-cuda-regression
+.PHONY: bootstrap validate compile test package verify install pipeline-local stage2-cuda-regression check-hub-drift
 
 # Pré-aquecimento idempotente do ambiente local (Rust travado + Node.js + Python .venv)
 bootstrap:
@@ -102,3 +102,18 @@ pipeline-local: validate compile test package verify install
 # Contrato de gate fail-closed (CPU-only, <30s) para a suíte de regressão Stage 2 CUDA WSL2
 stage2-cuda-regression:
 	$(PYTEST) ops/verification/wsl/test_smoke_cuda.py -v
+
+# Verificação local de drift de pins SHA-40 do Guardrail Hub (executa quando ARKHE_HUB_DIR estiver definido)
+check-hub-drift:
+	@if [ -z "$(ARKHE_HUB_DIR)" ]; then \
+		echo "Aviso: ARKHE_HUB_DIR não definido; pulando verificação local de drift do Guardrail Hub (defina ARKHE_HUB_DIR=/caminho/para/arkhe)." >&2; \
+	elif [ ! -f "$(ARKHE_HUB_DIR)/tools/scripts/check_guardrail_hub_drift.py" ]; then \
+		echo "FAIL_CLOSED: script check_guardrail_hub_drift.py não encontrado em $(ARKHE_HUB_DIR)/tools/scripts/check_guardrail_hub_drift.py." >&2; \
+		exit 1; \
+	else \
+		$(PYTHON) "$(ARKHE_HUB_DIR)/tools/scripts/check_guardrail_hub_drift.py" \
+			--repo-root "$(ARKHE_HUB_DIR)" \
+			--workspace-root "$$(dirname "$$(pwd -P)")" \
+			--source local \
+			--repos rafael-arkhe/rbb-arkhe; \
+	fi
