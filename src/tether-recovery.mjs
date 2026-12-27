@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { link, lstat, mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open, rename, unlink } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -189,7 +189,7 @@ async function rpc(method, params = []) {
     signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) throw new Error(CLI_ERRORS_PT_BR.rpcHttpError(method, response.status));
-  const reply = await response.json();
+  const reply = await readJsonBounded(response, MAX_RPC_RESPONSE_BYTES);
   if (reply.id !== 1 || reply.error || reply.result == null) {
     throw new Error(CLI_ERRORS_PT_BR.rpcNoUsableResult(method));
   }
@@ -259,7 +259,7 @@ const request = [
 ].join("\n") + "\n";
 
 await mkdir(values.output);
-const save = (name, contents) => writeFile(join(values.output, name), contents, { flag: "wx" });
+const save = (name, contents) => writeFileAtomicExclusive(values.output, name, contents);
 await Promise.all([
   save("facts.json", factsText),
   save("ownership-statement.txt", statement),
