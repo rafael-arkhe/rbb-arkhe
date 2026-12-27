@@ -3,6 +3,7 @@ mod header;
 pub mod mmr;
 #[cfg(feature = "rbb-pqc")]
 pub mod trust;
+pub mod vade_mecum;
 
 pub use header::*;
 
@@ -34,6 +35,14 @@ pub enum Error {
     ResourceLimit,
     #[error("unconfigured or disallowed custody backend: {0}")]
     Custody(&'static str),
+    #[error("norma ou catálogo normativo inválido: {0}")]
+    Normative(&'static str),
+    #[error("norma fora da janela de vigência")]
+    ExpiredOrInactiveNorm,
+    #[error("autoridade ou jurisdição normativa não autorizada")]
+    UntrustedAuthorityOrJurisdiction,
+    #[error("digest SHA-256 do texto canônico divergente")]
+    CanonicalTextDigestMismatch,
 }
 
 #[cfg(feature = "rbb-pqc")]
