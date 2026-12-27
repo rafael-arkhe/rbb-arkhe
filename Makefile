@@ -9,6 +9,7 @@ CARGO_MANIFEST := arkhe/protocol/Cargo.toml
 CARGO_FEATURES := rbb-pqc
 ARKHE_HUB_ROOT ?= ../arkhe
 PYTHON ?= python3
+PYTEST ?= pytest
 VENV_DIR := arkhe/.venv
 VENV_PYTHON := $(VENV_DIR)/bin/python
 UV ?= uv
@@ -16,7 +17,7 @@ RUFF ?= ruff
 RUN_TESTS_FLAGS ?=
 CARGO_TOOLCHAIN := $(shell if [ -n "$${ARKHE_RUST_TOOLCHAIN:-}" ]; then echo "+$${ARKHE_RUST_TOOLCHAIN}"; elif command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -q '^1\.96\.0'; then echo "+1.96.0"; fi)
 
-.PHONY: bootstrap validate compile test package verify install pipeline-local
+.PHONY: bootstrap validate compile test package verify install pipeline-local stage2-cuda-regression
 
 # Pré-aquecimento idempotente do ambiente local (Rust travado + Node.js + Python .venv)
 bootstrap:
@@ -97,3 +98,7 @@ install:
 # Pipeline local completo (estágios 1–6 fail-closed; delegação canônica para uso com billing bloqueado)
 pipeline-local: validate compile test package verify install
 	@echo "=== Pipeline local Arkhe-RBB (estágios 1–6) concluído com sucesso! ==="
+
+# Contrato de gate fail-closed (CPU-only, <30s) para a suíte de regressão Stage 2 CUDA WSL2
+stage2-cuda-regression:
+	$(PYTEST) ops/verification/wsl/test_smoke_cuda.py -v
