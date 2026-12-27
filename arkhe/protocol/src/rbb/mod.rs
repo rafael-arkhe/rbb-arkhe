@@ -4,6 +4,7 @@ pub mod mmr;
 #[cfg(feature = "rbb-pqc")]
 pub mod trust;
 pub mod vade_mecum;
+mod vade_mecum_gate;
 
 pub use header::*;
 
