@@ -15,32 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const REF_TIME_VIGENTE: u64 = 1_750_000_000;
 
-fn montar_norma(
-    norm_id: &str,
-    title: &str,
-    authority: &str,
-    jurisdiction: &str,
-    scope: JurisdictionScope,
-    version: u64,
-    effective_from: u64,
-    effective_until: Option<u64>,
-    clauses: Vec<NormClause>,
-    policy_mapping: PolicyMapping,
-) -> LegalNorm {
-    let mut norm = LegalNorm {
-        norm_id: norm_id.to_string(),
-        title: title.to_string(),
-        authority: authority.to_string(),
-        jurisdiction: jurisdiction.to_string(),
-        scope,
-        version,
-        revision: format!("rev-{version}"),
-        effective_from,
-        effective_until,
-        clauses,
-        canonical_text_sha256: [0; 32],
-        policy_mapping,
-    };
+fn selar_sha256(mut norm: LegalNorm) -> LegalNorm {
     norm.canonical_text_sha256 = norm
         .compute_canonical_text_sha256()
         .expect("cláusulas de fixture devem gerar SHA-256 canônico");
@@ -48,20 +23,22 @@ fn montar_norma(
 }
 
 fn normas_base_br_rbb() -> Vec<LegalNorm> {
-    let cf88_art37 = montar_norma(
-        "BR-CF-1988-ART37",
-        "Constituição Federal de 1988 — Art. 37 (Publicidade e Legalidade)",
-        "CONGRESSO-NACIONAL",
-        "BR-FED",
-        JurisdictionScope::Federal,
-        1,
-        1_600_000_000,
-        None,
-        vec![NormClause {
+    let cf88_art37 = selar_sha256(LegalNorm {
+        norm_id: "BR-CF-1988-ART37".to_string(),
+        title: "Constituição Federal de 1988 — Art. 37 (Publicidade e Legalidade)".to_string(),
+        authority: "CONGRESSO-NACIONAL".to_string(),
+        jurisdiction: "BR-FED".to_string(),
+        scope: JurisdictionScope::Federal,
+        version: 1,
+        revision: "rev-1".to_string(),
+        effective_from: 1_600_000_000,
+        effective_until: None,
+        clauses: vec![NormClause {
             clause_id: "art-37-caput".to_string(),
             text: "A administração pública direta e indireta obedecerá aos princípios de legalidade, impessoalidade, moralidade, publicidade e eficiência.".to_string(),
         }],
-        PolicyMapping {
+        canonical_text_sha256: [0; 32],
+        policy_mapping: PolicyMapping {
             policy_id: "POL-PUBLICIDADE-DELIBERACAO".to_string(),
             act_types: vec!["DELIBERACAO_PLENARIO".to_string()],
             evaluator_version: EVALUATOR_VERSION,
@@ -88,18 +65,19 @@ fn normas_base_br_rbb() -> Vec<LegalNorm> {
                 },
             ],
         },
-    );
+    });
 
-    let regimento_rbb = montar_norma(
-        "RBB-REGIMENTO-001",
-        "Regimento Interno do Comitê de Governança RBB — Quórum e Dois Turnos",
-        "COMITE-EXECUTIVO-RBB",
-        "BR-FED",
-        JurisdictionScope::Institucional,
-        2,
-        1_700_000_000,
-        Some(1_900_000_000),
-        vec![
+    let regimento_rbb = selar_sha256(LegalNorm {
+        norm_id: "RBB-REGIMENTO-001".to_string(),
+        title: "Regimento Interno do Comitê de Governança RBB — Quórum e Dois Turnos".to_string(),
+        authority: "COMITE-EXECUTIVO-RBB".to_string(),
+        jurisdiction: "BR-FED".to_string(),
+        scope: JurisdictionScope::Institucional,
+        version: 2,
+        revision: "rev-2".to_string(),
+        effective_from: 1_700_000_000,
+        effective_until: Some(1_900_000_000),
+        clauses: vec![
             NormClause {
                 clause_id: "art-12-quorum".to_string(),
                 text: "As deliberações qualificadas exigem quórum mínimo de três quintos dos membros votantes.".to_string(),
@@ -109,7 +87,8 @@ fn normas_base_br_rbb() -> Vec<LegalNorm> {
                 text: "Alterações estatutárias exigem aprovação em dois turnos com interstício mínimo de 86400 segundos.".to_string(),
             },
         ],
-        PolicyMapping {
+        canonical_text_sha256: [0; 32],
+        policy_mapping: PolicyMapping {
             policy_id: "POL-RBB-QUORUM-TURNOS".to_string(),
             act_types: vec!["DELIBERACAO_PLENARIO".to_string()],
             evaluator_version: EVALUATOR_VERSION,
@@ -138,7 +117,7 @@ fn normas_base_br_rbb() -> Vec<LegalNorm> {
                 },
             ],
         },
-    );
+    });
 
     vec![regimento_rbb, cf88_art37]
 }
