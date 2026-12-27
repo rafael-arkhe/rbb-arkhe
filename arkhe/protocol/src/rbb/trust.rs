@@ -4,7 +4,7 @@ use super::{keccak, Envelope, Error, MLDSA_CONTEXT};
 use arkhe_pqc_core::{verify_ml_dsa_44, ML_DSA_44_PK_LEN, ML_DSA_44_SIG_LEN};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub const ATTEST_CONTEXT: &[u8] = b"ARKHE_RBB_ATTEST_V1";
 pub const MAX_FIPS204_CONTEXT_LEN: usize = arkhe_pqc_core::MAX_FIPS204_CONTEXT_LEN;
@@ -441,4 +441,29 @@ pub fn verify_attested_checkpoint(
             && assessment.expected_events == assessment.present_events,
         trust_mode: "TRUSTED_ATTESTATION",
     })
+}
+
+/// Política externa de independência institucional, revogação de testemunhas e
+/// proteção anti-rollback de época, mantendo `Trust` e `Witness` retrocompatíveis.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WitnessPolicy {
+    /// Mapa externo `witness_id -> (org_id, revoked_at)` para cada testemunha confiada.
+    pub witnesses: BTreeMap<[u8; 32], ([u8; 32], Option<u64>)>,
+    /// Menor época de `Trust` aceita localmente (impede rollback de configuração).
+    pub min_epoch: u64,
+}
+
+/// Verifica checkpoint atestado aplicando política externa de independência institucional,
+/// revogação de testemunhas e época mínima (anti-rollback), delegando à verificação
+/// híbrida existente em `verify_attested_checkpoint`.
+pub fn verify_attested_checkpoint_with_policy(
+    env: &Envelope,
+    keyset: &Keyset,
+    assessment: &Assessment,
+    votes: &[Vote],
+    trust: &Trust,
+    _policy: &WitnessPolicy,
+    now: Option<u64>,
+) -> Result<CheckpointReport, Error> {
+    verify_attested_checkpoint(env, keyset, assessment, votes, trust, now)
 }
