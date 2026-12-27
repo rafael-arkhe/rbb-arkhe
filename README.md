@@ -263,6 +263,7 @@ O cronograma depende dessas evidências e das decisões institucionais. A execu�
 
 | Documento | Conteúdo |
 |---|---|
+| [Vade Mecum Técnico](arkhe/docs/VADE-MECUM-TECNICO.md) | Compêndio único de referência rápida (`arkhe-evidence/3`, custódia, contratos, `Makefile` e governança RBB) |
 | [Guia do módulo](arkhe/README.md) | Estrutura de código, comandos e limitações de implementação |
 | [Arquitetura v0.2](arkhe/docs/ARKHE-RBB-ARQUITETURA-v0.2.md) | Componentes, transações, confiança, falhas e decisões de implantação |
 | [Especificação técnica v0.2](arkhe/docs/ARKHE-RBB-ESPECIFICACAO-TECNICA-v0.2.md) | Formatos, invariantes, requisitos e critérios de aceitação |

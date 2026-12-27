@@ -38,7 +38,7 @@ A CI usa Node 22 e npm 10.9.9, identificado também por `packageManager`. O lock
 
 ## Estado e limites
 
-[Resultados e alcance](docs/EXECUCAO.md), [arquitetura v0.2](docs/ARKHE-RBB-ARQUITETURA-v0.2.md), [especificação](docs/ARKHE-RBB-ESPECIFICACAO-TECNICA-v0.2.md) e [revisão de segurança](docs/ARKHE-RBB-REVISAO-SEGURANCA-2026-10-28.md).
+[Vade Mecum Técnico](docs/VADE-MECUM-TECNICO.md), [resultados e alcance](docs/EXECUCAO.md), [arquitetura v0.2](docs/ARKHE-RBB-ARQUITETURA-v0.2.md), [especificação](docs/ARKHE-RBB-ESPECIFICACAO-TECNICA-v0.2.md) e [revisão de segurança](docs/ARKHE-RBB-REVISAO-SEGURANCA-2026-10-28.md).
 
 O anchor registra autorização/compromissos e não valida ML-DSA na EVM. `RegistryFixture.sol` tem setters públicos e **não deve ser implantado como registro institucional**. Administração governada, registro completo, persistência PostgreSQL/outbox, HSM, testemunhas operacionais e integrações reais SAPL/Fabric/RBB permanecem pendentes. Trust context é entrada independente do host; não pode ser aceito do próprio pacote avaliado. O exemplo de assinatura tem seeds públicas de teste.
 
