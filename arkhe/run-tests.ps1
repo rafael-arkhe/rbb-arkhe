@@ -26,6 +26,7 @@ try {
         Invoke-Stage 'node-install' 'npm.cmd' @('ci','--ignore-scripts','--no-audit','--no-fund') $taskDirectory
     }
     Invoke-Stage 'python-reference' $Python @('arkhe/python/reference_vectors.py') $taskRepo
+    Invoke-Stage 'python-reference-tests' $Python @('-m','unittest','discover','-s','arkhe/python','-v') $taskRepo
     Invoke-Stage 'rust-tests' 'cargo' @('+1.96.0','test','--manifest-path','arkhe/protocol/Cargo.toml','--features','rbb-pqc','--locked') $taskRepo
     Invoke-Stage 'fixture-build' 'cargo' @('+1.96.0','build','--manifest-path','arkhe/protocol/Cargo.toml','--examples','--features','rbb-pqc','--locked') $taskRepo
     Invoke-Stage 'evm-tests' 'npm.cmd' @('test') $taskDirectory

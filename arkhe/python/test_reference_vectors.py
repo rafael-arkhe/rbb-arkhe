@@ -110,7 +110,7 @@ class ReferenceVectorsStrictValidationTest(unittest.TestCase):
                 reference_vectors.verify_fixture_file(mutated_path)
 
     def test_loads_strict_json_rejects_non_object_root(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaises(TypeError):
             reference_vectors.loads_strict_json('[1, 2, 3]')
 
 
