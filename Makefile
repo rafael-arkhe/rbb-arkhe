@@ -46,6 +46,7 @@ validate:
 		$(UV) run --no-project --with pyyaml $(PYTHON) $(ARKHE_HUB_ROOT)/tools/scripts/ci_supply_chain_guard.py --repo-root .; \
 		$(UV) run --no-project --with pyyaml $(PYTHON) $(ARKHE_HUB_ROOT)/tools/scripts/workflow_permissions_guard.py --repo-root .; \
 		$(UV) run --no-project --with pyyaml $(PYTHON) $(ARKHE_HUB_ROOT)/tools/scripts/check_workflow_hygiene.py --workflows-dir .github/workflows; \
+		$(UV) run --no-project --with pyyaml $(PYTHON) $(ARKHE_HUB_ROOT)/tools/scripts/check_guardrail_hub_drift.py --repo-root "$(ARKHE_HUB_ROOT)" --source local --workspace-root "$$(dirname "$$(realpath .)")" --repos rafael-arkhe/rbb-arkhe; \
 	else \
 		echo "Aviso: hub $(ARKHE_HUB_ROOT) indisponível localmente; pulando audit_guardrails.py." >&2; \
 	fi
