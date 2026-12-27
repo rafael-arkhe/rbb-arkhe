@@ -13,7 +13,7 @@ import {
 import { randomBytes } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { canonical, fail, parseCanonical } from "./core.mjs";
+import { LIMITS, canonical, fail, parseCanonical } from "./core.mjs";
 
 const ZERO_BYTES32 = "0x" + "00".repeat(32);
 const SCHEMA_PATH = fileURLToPath(
@@ -21,6 +21,47 @@ const SCHEMA_PATH = fileURLToPath(
 );
 
 export const POSTGRES_OUTBOX_DDL = readFileSync(SCHEMA_PATH, "utf8");
+
+export const OUTBOX_LIMITS = Object.freeze({
+  maxWalBytes: LIMITS.file,
+  maxStateBytes: LIMITS.file,
+});
+
+export const OUTBOX_ERROR_CODES = Object.freeze({
+  SYMLINK_REJECTED: "OUTBOX_SYMLINK_REJECTED",
+  INVALID_LIMIT: "OUTBOX_INVALID_LIMIT",
+  STATE_SIZE_LIMIT: "OUTBOX_STATE_SIZE_LIMIT",
+  STATE_INVALID_SCHEMA: "OUTBOX_STATE_INVALID_SCHEMA",
+  WAL_SIZE_LIMIT_EXCEEDED: "WAL_SIZE_LIMIT_EXCEEDED",
+  WAL_UNKNOWN_FIELD: "WAL_UNKNOWN_FIELD",
+  WAL_UNKNOWN_OP: "WAL_UNKNOWN_OP",
+  WAL_INVALID_PAYLOAD: "WAL_INVALID_PAYLOAD",
+  WAL_LSN_DISCONTINUITY: "WAL_LSN_DISCONTINUITY",
+  WAL_INVALID_LSN: "WAL_INVALID_LSN",
+  WAL_MID_FILE_CORRUPTION: "WAL_MID_FILE_CORRUPTION",
+});
+
+export const WAL_ENTRY_KEYS = Object.freeze(["lsn", "op", "payload"]);
+
+export const WAL_PAYLOAD_KEYS = Object.freeze({
+  ENQUEUE_EVENT: Object.freeze(["event", "key", "org_id", "stream_id"]),
+  SEAL_BATCH: Object.freeze([
+    "batch",
+    "batch_key",
+    "event_updates",
+    "org_id",
+    "stream_id",
+  ]),
+  MARK_SUBMITTED: Object.freeze(["batch_key", "tx_hash"]),
+  CONFIRM_BATCH: Object.freeze([
+    "batch_key",
+    "block_hash",
+    "block_number",
+    "confirmations",
+    "tx_hash",
+  ]),
+  MARK_EVIDENCE_GAP: Object.freeze(["batch_key", "event_key", "gap_reason"]),
+});
 
 export const OUTBOX_STATES = Object.freeze({
   PENDING: "PENDING",
@@ -193,7 +234,7 @@ export class OutboxStore {
     return POSTGRES_OUTBOX_DDL;
   }
 
-  static open(storeDir) {
+  static open(storeDir, _options = {}) {
     const absDir = resolve(storeDir);
     mkdirSync(absDir, { recursive: true });
     const statePath = resolve(absDir, "state.json");
