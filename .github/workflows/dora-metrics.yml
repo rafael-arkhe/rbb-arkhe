@@ -20,11 +20,11 @@ permissions:
 jobs:
   dora-metrics:
     name: Collect DORA Metrics (rbb-arkhe)
-    uses: rafael-arkhe/arkhe/.github/workflows/reusable-dora-metrics.yml@9dc3988da0b2cde7984c13772c49f4559d088250 # main
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-dora-metrics.yml@9b6fa55b229c3492cf415e78a61bab5b263fff82 # main
     with:
       repositories: rafael-arkhe/rbb-arkhe
       windows: ${{ inputs.windows || '7 30' }}
-      hub_ref: 9dc3988da0b2cde7984c13772c49f4559d088250
+      hub_ref: 9b6fa55b229c3492cf415e78a61bab5b263fff82
       artifact_name: dora-report-rbb-arkhe.v1
     secrets:
       DORA_METRICS_READ_TOKEN: ${{ secrets.DORA_METRICS_READ_TOKEN }}
