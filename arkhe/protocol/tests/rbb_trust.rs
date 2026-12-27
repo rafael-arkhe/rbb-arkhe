@@ -62,6 +62,8 @@ fn fixture() -> (Envelope, Keyset, Assessment, Vec<Vote>, Trust) {
     let trust = Trust {
         config_digest: [42; 32],
         epoch: 1,
+        min_epoch: 1,
+        min_distinct_orgs: 3,
         chain_id: header.anchor_chain_id,
         genesis: header.anchor_genesis_hash,
         registry: header.registry_address,
@@ -73,7 +75,9 @@ fn fixture() -> (Envelope, Keyset, Assessment, Vec<Vote>, Trust) {
         witnesses: (10..14)
             .map(|seed| Witness {
                 id: [seed; 32],
+                org_id: [seed + 100; 32],
                 key: material(seed).0,
+                revoked_at: None,
             })
             .collect(),
     };
@@ -410,5 +414,86 @@ fn pqc_error_maps_fail_closed_to_rbb_error() {
     assert_eq!(
         Error::from(PqcError::UnsupportedAlgorithm),
         Error::Signature
+    );
+}
+
+#[test]
+fn witness_quorum_rejects_same_org_revoked_witness_and_epoch_downgrade() {
+    let (e, k, a, v, t) = fixture();
+
+    // Testemunha com org_id zerado deve ser rejeitada em Trust::validate() (fail-closed).
+    let mut zero_org = t.clone();
+    zero_org.witnesses[0].org_id = [0; 32];
+    assert_eq!(
+        verify_attested_checkpoint(&e, &k, &a, &v[..3], &zero_org, None),
+        Err(Error::Quorum)
+    );
+
+    // Piso min_distinct_orgs abaixo do quórum 3-de-4 da RBB deve falhar fechado.
+    let mut weak_org_quorum = t.clone();
+    weak_org_quorum.min_distinct_orgs = 2;
+    assert_eq!(
+        verify_attested_checkpoint(&e, &k, &a, &v[..3], &weak_org_quorum, None),
+        Err(Error::Quorum)
+    );
+
+    // Configuração com menos organizações ativas distintas que min_distinct_orgs deve falhar.
+    let mut only_two_orgs = t.clone();
+    only_two_orgs.witnesses[1].org_id = only_two_orgs.witnesses[0].org_id;
+    only_two_orgs.witnesses[3].org_id = only_two_orgs.witnesses[2].org_id;
+    assert_eq!(
+        verify_attested_checkpoint(&e, &k, &a, &v[..3], &only_two_orgs, None),
+        Err(Error::Quorum)
+    );
+
+    // 3 votos válidos de testemunhas distintas, porém concentrados em apenas 2 organizações,
+    // devem ser rejeitados; com 3 organizações distintas o quórum é aceito.
+    let mut shared_org = t.clone();
+    shared_org.witnesses[1].org_id = shared_org.witnesses[0].org_id;
+    assert_eq!(
+        verify_attested_checkpoint(&e, &k, &a, &v[..3], &shared_org, None),
+        Err(Error::Quorum)
+    );
+    let three_distinct_org_votes = vec![v[0].clone(), v[2].clone(), v[3].clone()];
+    assert!(verify_attested_checkpoint(
+        &e,
+        &k,
+        &a,
+        &three_distinct_org_votes,
+        &shared_org,
+        None
+    )
+    .is_ok());
+
+    // Voto de testemunha revogada em ou antes de assessment.issued_at deve ser rejeitado.
+    let mut revoked_one = t.clone();
+    revoked_one.witnesses[0].revoked_at = Some(a.issued_at);
+    assert_eq!(
+        verify_attested_checkpoint(&e, &k, &a, &v[..3], &revoked_one, None),
+        Err(Error::Quorum)
+    );
+    // As 3 testemunhas ativas restantes de organizações distintas continuam formando quórum.
+    assert!(verify_attested_checkpoint(&e, &k, &a, &v[1..4], &revoked_one, None).is_ok());
+
+    // Revogação estritamente posterior a assessment.issued_at não invalida avaliação anterior.
+    let mut revoked_later = t.clone();
+    revoked_later.witnesses[0].revoked_at = Some(a.issued_at + 1);
+    assert!(verify_attested_checkpoint(&e, &k, &a, &v[..3], &revoked_later, None).is_ok());
+
+    // Duas testemunhas revogadas deixam apenas 2 orgs ativas (< min_distinct_orgs = 3).
+    let mut revoked_two = t.clone();
+    revoked_two.witnesses[0].revoked_at = Some(a.issued_at + 10);
+    revoked_two.witnesses[1].revoked_at = Some(a.issued_at + 10);
+    assert_eq!(
+        verify_attested_checkpoint(&e, &k, &a, &v[..3], &revoked_two, None),
+        Err(Error::Quorum)
+    );
+
+    // Downgrade de época (epoch < min_epoch) deve ser rejeitado em Trust::validate().
+    let mut downgraded = t.clone();
+    downgraded.min_epoch = 2;
+    assert_eq!(
+        verify_attested_checkpoint(&e, &k, &a, &v[..3], &downgraded, None),
+        Err(Error::Binding)
     );
 }

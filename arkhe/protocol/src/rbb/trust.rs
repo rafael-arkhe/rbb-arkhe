@@ -167,7 +167,9 @@ impl Keyset {
 #[derive(Debug, Clone)]
 pub struct Witness {
     pub id: [u8; 32],
+    pub org_id: [u8; 32],
     pub key: HybridKey,
+    pub revoked_at: Option<u64>,
 }
 
 /// All values in this structure must come from the application's pinned, authenticated configuration.
@@ -175,6 +177,8 @@ pub struct Witness {
 pub struct Trust {
     pub config_digest: [u8; 32],
     pub epoch: u64,
+    pub min_epoch: u64,
+    pub min_distinct_orgs: u8,
     pub chain_id: [u8; 32],
     pub genesis: [u8; 32],
     pub registry: [u8; 20],
