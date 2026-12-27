@@ -212,6 +212,8 @@ export class OutboxStore {
         .split("\n")
         .map((text, index) => ({ text, lineNumber: index + 1 }))
         .filter((item) => item.text.trim().length > 0);
+      const validLines = [];
+      let truncatedTail = false;
       let lastLsn = 0n;
       for (let idx = 0; idx < nonEmptyLines.length; idx += 1) {
         const { text, lineNumber } = nonEmptyLines[idx];
@@ -222,6 +224,7 @@ export class OutboxStore {
         } catch {
           if (isLastNonEmptyLine) {
             // Tolerar truncamento exclusivamente na ultima linha nao-vazia (crash durante appendFileSync).
+            truncatedTail = true;
             break;
           }
           throw new WalCorruptionError(
@@ -259,6 +262,14 @@ export class OutboxStore {
           }
           store._applyWalEntry(entry);
         }
+        validLines.push(text);
+      }
+      if (truncatedTail) {
+        atomicWriteFile(
+          walPath,
+          validLines.length ? validLines.join("\n") + "\n" : "",
+        );
+        store.recoveredTruncatedTail = true;
       }
       store._persistSnapshot();
     }
