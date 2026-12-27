@@ -10,18 +10,17 @@ description = "Experimental Arkhe-RBB v3 codec, MMR and offline hybrid checkpoin
 
 [features]
 default = []
-rbb-pqc = ["dep:fips204"]
+rbb-pqc = ["dep:arkhe-pqc-core", "dep:ed25519-dalek"]
 
 [dependencies]
+arkhe-pqc-core = { git = "https://github.com/rafael-arkhe/arkhe", rev = "3ee91a556caa1c2cf21b193ba73d2ec3671de292", optional = true, default-features = false, features = ["std", "ml-dsa-44"] }
 blake3 = "=1.8.7"
-ed25519-dalek = "=2.2.0"
-hex = "=0.4.3"
+ed25519-dalek = { version = "=2.2.0", optional = true }
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
 sha3 = "=0.10.8"
 thiserror = "=2.0.21"
-fips204 = { version = "=0.4.6", optional = true, default-features = false, features = ["ml-dsa-44"] }
 
 [dev-dependencies]
+hex = "=0.4.3"
 proptest = "=1.9.0"
-fips204 = { version = "=0.4.6", default-features = false, features = ["ml-dsa-44"] }
+serde_json = "=1.0.154"

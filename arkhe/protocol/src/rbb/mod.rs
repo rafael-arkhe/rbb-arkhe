@@ -36,6 +36,20 @@ pub enum Error {
     Custody(&'static str),
 }
 
+#[cfg(feature = "rbb-pqc")]
+impl From<arkhe_pqc_core::PqcError> for Error {
+    fn from(err: arkhe_pqc_core::PqcError) -> Self {
+        match err {
+            arkhe_pqc_core::PqcError::EmptyContext => Self::EmptyContext,
+            arkhe_pqc_core::PqcError::ContextTooLong { .. } => Self::ContextTooLong,
+            arkhe_pqc_core::PqcError::InvalidPublicKeyLength { .. }
+            | arkhe_pqc_core::PqcError::InvalidSecretKeyLength { .. }
+            | arkhe_pqc_core::PqcError::InvalidSignatureLength { .. } => Self::SignatureLength,
+            _ => Self::Signature,
+        }
+    }
+}
+
 pub fn keccak(data: &[u8]) -> [u8; 32] {
     use sha3::{Digest, Keccak256};
     Keccak256::digest(data).into()
