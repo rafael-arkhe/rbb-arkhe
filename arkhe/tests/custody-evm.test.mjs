@@ -691,3 +691,71 @@ test("outbox_store_open_rejects_mid_wal_corruption_and_lsn_gap", async () => {
     rmSync(storeDir, { recursive: true, force: true });
   }
 });
+
+test("outbox_store_truncates_partial_tail_wal_and_survives_subsequent_writes_and_restart", async () => {
+  const storeDir = mkdtempSync(join(tmpdir(), "arkhe-outbox-wal-tail-"));
+  try {
+    const store = OutboxStore.open(storeDir);
+    await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-1",
+      revision: 0,
+      leafDigest: "0x" + "11".repeat(32),
+      payloadDigest: "0x" + "aa".repeat(32),
+    });
+    await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-2",
+      revision: 0,
+      leafDigest: "0x" + "22".repeat(32),
+      payloadDigest: "0x" + "bb".repeat(32),
+    });
+
+    // Simula crash durante escrita parcial na ultima linha de wal.ndjson (sem '\n').
+    const walBeforeCrash = readFileSync(store.walPath, "utf8");
+    writeFileSync(
+      store.walPath,
+      walBeforeCrash + '{"lsn":"3","op":"ENQUEUE_EVENT"',
+      "utf8",
+    );
+
+    const recovered = OutboxStore.open(storeDir);
+    assert.equal(recovered.state.last_lsn, "2");
+
+    await recovered.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-3",
+      revision: 0,
+      leafDigest: "0x" + "33".repeat(32),
+      payloadDigest: "0x" + "cc".repeat(32),
+    });
+    await recovered.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-4",
+      revision: 0,
+      leafDigest: "0x" + "44".repeat(32),
+      payloadDigest: "0x" + "dd".repeat(32),
+    });
+
+    const reopened = OutboxStore.open(storeDir);
+    assert.equal(recovered.recoveredTruncatedTail, true);
+    assert.equal(reopened.recoveredTruncatedTail, false);
+    assert.equal(reopened.state.last_lsn, "4");
+    assert.deepEqual(
+      reopened
+        .listEvents(PILOT_ORG_ID, PILOT_STREAM_ID)
+        .map((e) => e.source_event_id),
+      ["evt-1", "evt-2", "evt-3", "evt-4"],
+    );
+  } finally {
+    rmSync(storeDir, { recursive: true, force: true });
+  }
+});

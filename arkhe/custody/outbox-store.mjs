@@ -187,6 +187,7 @@ export class OutboxStore {
     this.walPath = resolve(this.storeDir, "wal.ndjson");
     this.state = state;
     this._locks = new Map();
+    this.recoveredTruncatedTail = false;
   }
 
   static ddl() {
