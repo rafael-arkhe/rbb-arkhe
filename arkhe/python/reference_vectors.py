@@ -1,10 +1,11 @@
 """Independent eth-abi/PyCryptodome/BLAKE3 oracle; fixed public test data only."""
-from pathlib import Path
 import argparse
 import json
+from pathlib import Path
+
+import blake3
 import eth_abi
 from Crypto.Hash import keccak
-import blake3
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = [
@@ -62,12 +63,30 @@ def vectors():
         'envelope_abi_hex':envelope.hex(), 'envelope_commitment_hex':k(envelope).hex(),
         'mmr_profile_digest_hex':profile.hex(), 'mmr':mmr}
 
+def loads_strict_json(raw: str) -> dict:
+    return json.loads(raw)
+
+
+def dumps_strict_json(payload: dict) -> str:
+    return json.dumps(payload, indent=2) + '\n'
+
+
+def verify_fixture_file(path: Path) -> dict:
+    actual = vectors()
+    assert loads_strict_json(Path(path).read_text(encoding='utf-8')) == actual, 'reference vector mismatch'
+    return actual
+
+
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(); parser.add_argument('--write',action='store_true'); args=parser.parse_args()
-    path = ROOT/'fixtures'/'protocol-v3.json'; actual=vectors()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--write', action='store_true')
+    parser.add_argument('--fixture', type=Path, default=ROOT / 'fixtures' / 'protocol-v3.json')
+    args = parser.parse_args()
+    path = args.fixture
     if args.write:
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_text(json.dumps(actual,indent=2)+'\n',encoding='utf-8')
+        actual = vectors()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(dumps_strict_json(actual), encoding='utf-8')
     else:
-        assert json.loads(path.read_text(encoding='utf-8')) == actual, 'reference vector mismatch'
+        verify_fixture_file(path)
     print('PASS: independent Python ABI, Keccak and eight MMR reference vectors')
