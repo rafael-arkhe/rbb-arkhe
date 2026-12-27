@@ -221,9 +221,9 @@ pub struct VerifiedVadeMecum {
     catalog_id: String,
     catalog_version: u64,
     mmr_root: [u8; 32],
-    policy_catalog_digest: [u8; 32],
+    pub(super) policy_catalog_digest: [u8; 32],
     reference_time: u64,
-    norms: Vec<LegalNorm>,
+    pub(super) norms: Vec<LegalNorm>,
 }
 
 /// Veredito determinístico de avaliação regimental (REQ-POL-04).
@@ -272,17 +272,17 @@ pub struct PolicyEvaluationReport {
 /// Grafo constitucional determinístico derivado exclusivamente de um `VerifiedVadeMecum`.
 #[derive(Debug, Clone)]
 pub struct ConstitutionGraph {
-    jurisdiction: String,
-    act_type: String,
-    policy_catalog_digest: [u8; 32],
-    policy_digest: [u8; 32],
-    norms: Vec<LegalNorm>,
+    pub(super) jurisdiction: String,
+    pub(super) act_type: String,
+    pub(super) policy_catalog_digest: [u8; 32],
+    pub(super) policy_digest: [u8; 32],
+    pub(super) norms: Vec<LegalNorm>,
 }
 
 /// Portão de contenção normativa (`ContainmentGate`) que avalia atos contra um `ConstitutionGraph`.
 #[derive(Debug, Clone)]
 pub struct ContainmentGate {
-    graph: ConstitutionGraph,
+    pub(super) graph: ConstitutionGraph,
 }
 
 /// Calcula o digest SHA-256 (FIPS 180-4) de forma determinística e sem dependências externas.
@@ -368,7 +368,11 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     out
 }
 
-fn validate_text(value: &str, max_len: usize, label: &'static str) -> Result<(), Error> {
+pub(super) fn validate_text(
+    value: &str,
+    max_len: usize,
+    label: &'static str,
+) -> Result<(), Error> {
     if value.len() > max_len {
         return Err(Error::ResourceLimit);
     }
@@ -378,20 +382,20 @@ fn validate_text(value: &str, max_len: usize, label: &'static str) -> Result<(),
     Ok(())
 }
 
-fn write_u16(out: &mut Vec<u8>, value: u16) {
+pub(super) fn write_u16(out: &mut Vec<u8>, value: u16) {
     out.extend_from_slice(&value.to_be_bytes());
 }
 
-fn write_u64(out: &mut Vec<u8>, value: u64) {
+pub(super) fn write_u64(out: &mut Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_be_bytes());
 }
 
-fn write_str(out: &mut Vec<u8>, value: &str) {
+pub(super) fn write_str(out: &mut Vec<u8>, value: &str) {
     write_u64(out, value.len() as u64);
     out.extend_from_slice(value.as_bytes());
 }
 
-fn blake3_domain(domain: &[u8], payload: &[u8]) -> [u8; 32] {
+pub(super) fn blake3_domain(domain: &[u8], payload: &[u8]) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(domain);
     hasher.update(payload);
