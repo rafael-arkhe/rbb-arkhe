@@ -1,19 +1,16 @@
 #![cfg(feature = "rbb-pqc")]
+use arkhe_pqc_core::{keygen_ml_dsa_44_from_seed, MlDsa44PrivateKey, PqcError};
 use arkhe_rbb_core::rbb::trust::*;
 use arkhe_rbb_core::rbb::{keccak, mmr, Envelope, Error, Header, MLDSA_CONTEXT};
 use ed25519_dalek::{Signer as _, SigningKey};
-use fips204::{
-    ml_dsa_44,
-    traits::{KeyGen, SerDes, Signer as _},
-};
 
-fn material(seed: u8) -> (HybridKey, SigningKey, ml_dsa_44::PrivateKey) {
+fn material(seed: u8) -> (HybridKey, SigningKey, MlDsa44PrivateKey) {
     let ed = SigningKey::from_bytes(&[seed; 32]);
-    let (pk, sk) = ml_dsa_44::KG::keygen_from_seed(&[seed; 32]);
+    let (pk, sk) = keygen_ml_dsa_44_from_seed(&[seed; 32]);
     (
         HybridKey {
             ed25519: ed.verifying_key().to_bytes(),
-            mldsa: pk.into_bytes().to_vec(),
+            mldsa: pk.to_bytes().to_vec(),
         },
         ed,
         sk,
@@ -23,9 +20,7 @@ fn signatures(seed: u8, digest: &[u8; 32], context: &[u8]) -> (Vec<u8>, Vec<u8>)
     let (_, ed, ml) = material(seed);
     (
         ed.sign(digest).to_bytes().to_vec(),
-        ml.try_sign_with_seed(&[seed.wrapping_add(1); 32], digest, context)
-            .unwrap()
-            .to_vec(),
+        ml.sign_deterministic(digest, context).unwrap().to_vec(),
     )
 }
 fn votes(a: &Assessment, e: &Envelope) -> Vec<Vote> {
@@ -350,11 +345,12 @@ fn verify_hybrid_rejects_empty_and_oversized_fips204_context() {
     let (e, k, _, _, _) = fixture();
     let id = e.header.checkpoint_id().unwrap();
 
-    // Even when a signature is cryptographically valid under an empty context,
-    // verify_hybrid must fail closed with Error::EmptyContext.
-    let (ed_empty, ml_empty) = signatures(7, &id, b"");
+    // arkhe-pqc-core já bloqueia assinatura com contexto vazio (fail-closed),
+    // e verify_hybrid também deve rejeitar contexto vazio com Error::EmptyContext.
+    let (_, _, sk) = material(7);
+    assert_eq!(sk.sign_deterministic(&id, b""), Err(PqcError::EmptyContext));
     assert_eq!(
-        verify_hybrid(&k.key, &id, &ed_empty, &ml_empty, b""),
+        verify_hybrid(&k.key, &id, &e.ed25519_signature, &e.mldsa_signature, b""),
         Err(Error::EmptyContext)
     );
 
@@ -375,4 +371,44 @@ fn verify_hybrid_rejects_empty_and_oversized_fips204_context() {
     let max_ctx = [b'x'; MAX_FIPS204_CONTEXT_LEN];
     let (ed_max, ml_max) = signatures(7, &id, &max_ctx);
     assert_eq!(verify_hybrid(&k.key, &id, &ed_max, &ml_max, &max_ctx), Ok(()));
+}
+
+#[test]
+fn pqc_error_maps_fail_closed_to_rbb_error() {
+    assert_eq!(Error::from(PqcError::EmptyContext), Error::EmptyContext);
+    assert_eq!(
+        Error::from(PqcError::ContextTooLong {
+            max: MAX_FIPS204_CONTEXT_LEN,
+            actual: 256,
+        }),
+        Error::ContextTooLong
+    );
+    assert_eq!(
+        Error::from(PqcError::InvalidPublicKeyLength {
+            expected: arkhe_pqc_core::ML_DSA_44_PK_LEN,
+            actual: 1,
+        }),
+        Error::SignatureLength
+    );
+    assert_eq!(
+        Error::from(PqcError::InvalidSecretKeyLength {
+            expected: arkhe_pqc_core::ML_DSA_44_SK_LEN,
+            actual: 1,
+        }),
+        Error::SignatureLength
+    );
+    assert_eq!(
+        Error::from(PqcError::InvalidSignatureLength {
+            expected: arkhe_pqc_core::ML_DSA_44_SIG_LEN,
+            actual: 1,
+        }),
+        Error::SignatureLength
+    );
+    assert_eq!(Error::from(PqcError::InvalidSignature), Error::Signature);
+    assert_eq!(Error::from(PqcError::InvalidPublicKey), Error::Signature);
+    assert_eq!(Error::from(PqcError::SigningFailed), Error::Signature);
+    assert_eq!(
+        Error::from(PqcError::UnsupportedAlgorithm),
+        Error::Signature
+    );
 }

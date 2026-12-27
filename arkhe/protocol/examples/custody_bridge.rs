@@ -1,14 +1,11 @@
 //! PUBLIC TEST KEYS ONLY. Recomputes a single-batch or resumed multi-batch MMR frontier and checks a v3 envelope.
 #[cfg(feature = "rbb-pqc")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use arkhe_pqc_core::keygen_ml_dsa_44_from_seed;
     use arkhe_rbb_core::rbb::{
         keccak, mmr,
         trust::{require_local_test_seed_opt_in, verify_hybrid, HybridKey, LOCAL_TEST_SEEDS_ENV},
         Envelope, MLDSA_CONTEXT,
-    };
-    use fips204::{
-        ml_dsa_44,
-        traits::{KeyGen, SerDes},
     };
     use serde::Deserialize;
     use std::io::{self, Read};
@@ -155,10 +152,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 )?;
                 test_keys_public = true;
                 let ed = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
-                let (pk, _) = ml_dsa_44::KG::keygen_from_seed(&[7; 32]);
+                let (pk, _) = keygen_ml_dsa_44_from_seed(&[7; 32]);
                 HybridKey {
                     ed25519: ed.verifying_key().to_bytes(),
-                    mldsa: pk.into_bytes().to_vec(),
+                    mldsa: pk.to_bytes().to_vec(),
                 }
             }
         };

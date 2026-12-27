@@ -3,12 +3,20 @@
 version = 4
 
 [[package]]
+name = "arkhe-pqc-core"
+version = "0.2.0"
+source = "git+https://github.com/rafael-arkhe/arkhe?rev=3ee91a556caa1c2cf21b193ba73d2ec3671de292#3ee91a556caa1c2cf21b193ba73d2ec3671de292"
+dependencies = [
+ "fips204",
+]
+
+[[package]]
 name = "arkhe-rbb-core"
 version = "0.1.0"
 dependencies = [
+ "arkhe-pqc-core",
  "blake3",
  "ed25519-dalek",
- "fips204",
  "hex",
  "proptest",
  "serde",

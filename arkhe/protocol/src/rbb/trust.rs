@@ -1,16 +1,13 @@
 //! Offline verification in TRUSTED_ATTESTATION mode. Trust is supplied by the host,
 //! never bootstrapped from witness keys or configuration inside an untrusted bundle.
 use super::{keccak, Envelope, Error, MLDSA_CONTEXT};
+use arkhe_pqc_core::{verify_ml_dsa_44, ML_DSA_44_PK_LEN, ML_DSA_44_SIG_LEN};
 use ed25519_dalek::{Signature, VerifyingKey};
-use fips204::{
-    ml_dsa_44,
-    traits::{SerDes, Verifier},
-};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 pub const ATTEST_CONTEXT: &[u8] = b"ARKHE_RBB_ATTEST_V1";
-pub const MAX_FIPS204_CONTEXT_LEN: usize = 255;
+pub const MAX_FIPS204_CONTEXT_LEN: usize = arkhe_pqc_core::MAX_FIPS204_CONTEXT_LEN;
 pub const LOCAL_TEST_SEEDS_ENV: &str = "ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS";
 pub const LOCAL_FIXTURE_CHAIN_ID: u64 = 1337;
 pub const LOCAL_FIXTURE_CHAIN_ID_BYTES: [u8; 32] = [
@@ -85,7 +82,7 @@ pub fn verify_hybrid(
     if ctx.len() > MAX_FIPS204_CONTEXT_LEN {
         return Err(Error::ContextTooLong);
     }
-    if ed.len() != 64 || ml.len() != 2420 || key.mldsa.len() != 1312 {
+    if ed.len() != 64 || ml.len() != ML_DSA_44_SIG_LEN || key.mldsa.len() != ML_DSA_44_PK_LEN {
         return Err(Error::SignatureLength);
     }
     let ed_key = VerifyingKey::from_bytes(&key.ed25519).map_err(|_| Error::Signature)?;
@@ -93,17 +90,7 @@ pub fn verify_hybrid(
     ed_key
         .verify_strict(digest, &ed_sig)
         .map_err(|_| Error::Signature)?;
-    let pk = ml_dsa_44::PublicKey::try_from_bytes(
-        key.mldsa
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::SignatureLength)?,
-    )
-    .map_err(|_| Error::Signature)?;
-    let sig: [u8; 2420] = ml.try_into().map_err(|_| Error::SignatureLength)?;
-    if !pk.verify(digest, &sig, ctx) {
-        return Err(Error::Signature);
-    }
+    verify_ml_dsa_44(&key.mldsa, digest, ml, ctx)?;
     Ok(())
 }
 
@@ -157,7 +144,7 @@ fn digest(domain: &[u8], payload: &[u8]) -> [u8; 32] {
 
 impl Keyset {
     pub fn digest(&self) -> Result<[u8; 32], Error> {
-        if self.key.mldsa.len() != 1312 {
+        if self.key.mldsa.len() != ML_DSA_44_PK_LEN {
             return Err(Error::SignatureLength);
         }
         let mut out = Vec::new();
@@ -228,7 +215,7 @@ impl Trust {
         for witness in &self.witnesses {
             if witness.id == [0; 32]
                 || witness.key.ed25519 == [0; 32]
-                || witness.key.mldsa.len() != 1312
+                || witness.key.mldsa.len() != ML_DSA_44_PK_LEN
                 || !identities.insert(witness.id)
                 || !ed_keys.insert(witness.key.ed25519)
                 || !ml_keys.insert(keccak(&witness.key.mldsa))
