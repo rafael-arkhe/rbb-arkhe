@@ -23,7 +23,23 @@ export const CLI_ERROR_CODES = Object.freeze({
 });
 
 export function parseGenerateCount(raw) {
-  return Number(raw);
+  const text = typeof raw === "string" ? raw : "";
+  if (!/^[1-9][0-9]*$/.test(text)) {
+    throw new Error(
+      `${CLI_ERROR_CODES.INVALID_QUANTITY}: quantidade deve ser inteiro positivo entre ${CLI_LIMITS.minGenerateCount} e ${CLI_LIMITS.maxGenerateCount}`,
+    );
+  }
+  const value = Number(text);
+  if (
+    !Number.isSafeInteger(value) ||
+    value < CLI_LIMITS.minGenerateCount ||
+    value > CLI_LIMITS.maxGenerateCount
+  ) {
+    throw new Error(
+      `${CLI_ERROR_CODES.INVALID_QUANTITY}: quantidade deve ser inteiro positivo entre ${CLI_LIMITS.minGenerateCount} e ${CLI_LIMITS.maxGenerateCount}`,
+    );
+  }
+  return value;
 }
 
 function read(path) {

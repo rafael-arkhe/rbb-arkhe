@@ -1,7 +1,10 @@
 import {
   closeSync,
+  constants as fsConstants,
   existsSync,
+  fstatSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -87,8 +90,66 @@ export class WalCorruptionError extends Error {
   }
 }
 
+const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0;
+const STATE_KEYS = Object.freeze([
+  "batches",
+  "events",
+  "format",
+  "last_lsn",
+  "next_event_pk",
+  "streams",
+]);
+
+function assertNotSymlink(targetPath, { expectDirectory = false } = {}) {
+  let stat;
+  try {
+    stat = lstatSync(targetPath);
+  } catch (error) {
+    if (error && error.code === "ENOENT") return null;
+    throw error;
+  }
+  if (stat.isSymbolicLink()) fail(OUTBOX_ERROR_CODES.SYMLINK_REJECTED);
+  if (expectDirectory) {
+    if (!stat.isDirectory()) fail("OUTBOX_STORE_DIR_REQUIRED");
+  } else if (!stat.isFile()) {
+    fail("RESOURCE_LIMIT_OR_FILE");
+  }
+  return stat;
+}
+
+function resolveByteLimit(value, fallback) {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < 1 || value > LIMITS.file) {
+    fail(OUTBOX_ERROR_CODES.INVALID_LIMIT);
+  }
+  return value;
+}
+
+function readRegularFileBounded(targetPath, maxBytes, onSizeLimit) {
+  assertNotSymlink(targetPath);
+  let fd;
+  try {
+    fd = openSync(targetPath, fsConstants.O_RDONLY | O_NOFOLLOW);
+  } catch (error) {
+    if (error && error.code === "ENOENT") return null;
+    if (error && error.code === "ELOOP") {
+      fail(OUTBOX_ERROR_CODES.SYMLINK_REJECTED);
+    }
+    throw error;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) fail("RESOURCE_LIMIT_OR_FILE");
+    if (stat.size > maxBytes) onSizeLimit(stat.size);
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function atomicWriteFile(targetPath, content) {
   const absTarget = resolve(targetPath);
+  assertNotSymlink(absTarget);
   const parent = dirname(absTarget);
   mkdirSync(parent, { recursive: true });
   const tmpPath =
@@ -107,6 +168,7 @@ export function atomicWriteFile(targetPath, content) {
     fsyncSync(fd);
     closeSync(fd);
     fd = null;
+    assertNotSymlink(absTarget);
     renameSync(tmpPath, absTarget);
     // Directory fsync is best-effort because Windows does not support fsync on directories.
     try {
@@ -137,10 +199,28 @@ export function atomicWriteFile(targetPath, content) {
 }
 
 function appendWalLine(walPath, entry) {
-  mkdirSync(dirname(walPath), { recursive: true });
+  const absWal = resolve(walPath);
+  assertNotSymlink(absWal);
+  mkdirSync(dirname(absWal), { recursive: true });
   const line = canonical(entry) + "\n";
-  const fd = openSync(walPath, "a", 0o600);
+  let fd;
   try {
+    fd = openSync(
+      absWal,
+      fsConstants.O_WRONLY |
+        fsConstants.O_CREAT |
+        fsConstants.O_APPEND |
+        O_NOFOLLOW,
+      0o600,
+    );
+  } catch (error) {
+    if (error && error.code === "ELOOP") {
+      fail(OUTBOX_ERROR_CODES.SYMLINK_REJECTED);
+    }
+    throw error;
+  }
+  try {
+    if (!fstatSync(fd).isFile()) fail("RESOURCE_LIMIT_OR_FILE");
     writeSync(fd, line, undefined, "utf8");
     fsyncSync(fd);
   } finally {
@@ -189,6 +269,115 @@ function normalizeFrontierSnapshot(frontier) {
   };
 }
 
+function isPlainObject(value) {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) === Object.prototype
+  );
+}
+
+function validateStateObject(state) {
+  if (!isPlainObject(state)) fail(OUTBOX_ERROR_CODES.STATE_INVALID_SCHEMA);
+  if (state.format !== "arkhe-custody-outbox/1") fail("OUTBOX_STATE_FORMAT");
+  const keys = Object.keys(state).sort();
+  if (keys.join(",") !== STATE_KEYS.join(",")) {
+    fail(OUTBOX_ERROR_CODES.STATE_INVALID_SCHEMA);
+  }
+  if (
+    typeof state.last_lsn !== "string" ||
+    !/^(0|[1-9][0-9]*)$/.test(state.last_lsn)
+  ) {
+    fail(OUTBOX_ERROR_CODES.STATE_INVALID_SCHEMA);
+  }
+}
+
+function validateWalEntry(entry, lineNumber) {
+  if (!isPlainObject(entry)) {
+    throw new WalCorruptionError(
+      `WAL_CORRUPTION: entrada WAL invalida na linha ${lineNumber}`,
+      {
+        lineNumber,
+        lsn: null,
+        reason: OUTBOX_ERROR_CODES.WAL_INVALID_PAYLOAD,
+      },
+    );
+  }
+  const entryLsnStr =
+    entry.lsn !== undefined && entry.lsn !== null ? String(entry.lsn) : null;
+  for (const key of Object.keys(entry)) {
+    if (!WAL_ENTRY_KEYS.includes(key)) {
+      throw new WalCorruptionError(
+        `WAL_CORRUPTION: campo desconhecido '${key}' na linha ${lineNumber}`,
+        {
+          lineNumber,
+          lsn: entryLsnStr,
+          reason: OUTBOX_ERROR_CODES.WAL_UNKNOWN_FIELD,
+        },
+      );
+    }
+  }
+  if (Object.keys(entry).length !== WAL_ENTRY_KEYS.length) {
+    throw new WalCorruptionError(
+      `WAL_CORRUPTION: campos obrigatorios ausentes na linha ${lineNumber}`,
+      {
+        lineNumber,
+        lsn: entryLsnStr,
+        reason: OUTBOX_ERROR_CODES.WAL_INVALID_PAYLOAD,
+      },
+    );
+  }
+  const entryLsn = parseWalLsn(entry, lineNumber);
+  if (
+    typeof entry.op !== "string" ||
+    !Object.hasOwn(WAL_PAYLOAD_KEYS, entry.op)
+  ) {
+    throw new WalCorruptionError(
+      `WAL_CORRUPTION: operacao desconhecida na linha ${lineNumber}`,
+      {
+        lineNumber,
+        lsn: entry.lsn,
+        reason: OUTBOX_ERROR_CODES.WAL_UNKNOWN_OP,
+      },
+    );
+  }
+  if (!isPlainObject(entry.payload)) {
+    throw new WalCorruptionError(
+      `WAL_CORRUPTION: payload invalido na linha ${lineNumber}`,
+      {
+        lineNumber,
+        lsn: entry.lsn,
+        reason: OUTBOX_ERROR_CODES.WAL_INVALID_PAYLOAD,
+      },
+    );
+  }
+  const expectedPayloadKeys = WAL_PAYLOAD_KEYS[entry.op];
+  for (const key of Object.keys(entry.payload)) {
+    if (!expectedPayloadKeys.includes(key)) {
+      throw new WalCorruptionError(
+        `WAL_CORRUPTION: campo desconhecido '${key}' no payload da linha ${lineNumber}`,
+        {
+          lineNumber,
+          lsn: entry.lsn,
+          reason: OUTBOX_ERROR_CODES.WAL_UNKNOWN_FIELD,
+        },
+      );
+    }
+  }
+  if (Object.keys(entry.payload).length !== expectedPayloadKeys.length) {
+    throw new WalCorruptionError(
+      `WAL_CORRUPTION: payload incompleto na linha ${lineNumber}`,
+      {
+        lineNumber,
+        lsn: entry.lsn,
+        reason: OUTBOX_ERROR_CODES.WAL_INVALID_PAYLOAD,
+      },
+    );
+  }
+  return entryLsn;
+}
+
 function parseWalLsn(entry, lineNumber) {
   if (
     !entry ||
@@ -201,7 +390,7 @@ function parseWalLsn(entry, lineNumber) {
       {
         lineNumber,
         lsn: entry && entry.lsn !== undefined ? String(entry.lsn) : null,
-        reason: "WAL_INVALID_LSN",
+        reason: OUTBOX_ERROR_CODES.WAL_INVALID_LSN,
       },
     );
   }
@@ -234,20 +423,44 @@ export class OutboxStore {
     return POSTGRES_OUTBOX_DDL;
   }
 
-  static open(storeDir, _options = {}) {
+  static open(storeDir, options = {}) {
+    if (!storeDir || typeof storeDir !== "string")
+      fail("OUTBOX_STORE_DIR_REQUIRED");
+    const maxWalBytes = resolveByteLimit(
+      options?.maxWalBytes,
+      OUTBOX_LIMITS.maxWalBytes,
+    );
+    const maxStateBytes = resolveByteLimit(
+      options?.maxStateBytes,
+      OUTBOX_LIMITS.maxStateBytes,
+    );
     const absDir = resolve(storeDir);
+    assertNotSymlink(absDir, { expectDirectory: true });
     mkdirSync(absDir, { recursive: true });
+    assertNotSymlink(absDir, { expectDirectory: true });
     const statePath = resolve(absDir, "state.json");
     const walPath = resolve(absDir, "wal.ndjson");
     let state = emptyState();
-    if (existsSync(statePath)) {
-      state = parseCanonical(readFileSync(statePath));
-      if (state.format !== "arkhe-custody-outbox/1")
-        fail("OUTBOX_STATE_FORMAT");
+    const stateBytes = readRegularFileBounded(statePath, maxStateBytes, () =>
+      fail(OUTBOX_ERROR_CODES.STATE_SIZE_LIMIT),
+    );
+    if (stateBytes !== null) {
+      state = parseCanonical(stateBytes);
+      validateStateObject(state);
     }
     const store = new OutboxStore(absDir, state);
-    if (existsSync(walPath)) {
-      const raw = readFileSync(walPath, "utf8");
+    const walBytes = readRegularFileBounded(walPath, maxWalBytes, (size) => {
+      throw new WalCorruptionError(
+        `WAL_CORRUPTION: tamanho do WAL (${size} bytes) excede o limite de ${maxWalBytes} bytes`,
+        {
+          lineNumber: null,
+          lsn: null,
+          reason: OUTBOX_ERROR_CODES.WAL_SIZE_LIMIT_EXCEEDED,
+        },
+      );
+    });
+    if (walBytes !== null) {
+      const raw = walBytes.toString("utf8");
       const nonEmptyLines = raw
         .split("\n")
         .map((text, index) => ({ text, lineNumber: index + 1 }))
@@ -269,18 +482,18 @@ export class OutboxStore {
             {
               lineNumber,
               lsn: null,
-              reason: "WAL_MID_FILE_CORRUPTION",
+              reason: OUTBOX_ERROR_CODES.WAL_MID_FILE_CORRUPTION,
             },
           );
         }
-        const entryLsn = parseWalLsn(entry, lineNumber);
+        const entryLsn = validateWalEntry(entry, lineNumber);
         if (lastLsn > 0n && entryLsn !== lastLsn + 1n) {
           throw new WalCorruptionError(
             `WAL_CORRUPTION: descontinuidade de LSN na linha ${lineNumber} (esperado ${lastLsn + 1n}, recebido ${entryLsn})`,
             {
               lineNumber,
               lsn: entry.lsn,
-              reason: "WAL_LSN_DISCONTINUITY",
+              reason: OUTBOX_ERROR_CODES.WAL_LSN_DISCONTINUITY,
             },
           );
         }
@@ -293,7 +506,7 @@ export class OutboxStore {
               {
                 lineNumber,
                 lsn: entry.lsn,
-                reason: "WAL_LSN_DISCONTINUITY",
+                reason: OUTBOX_ERROR_CODES.WAL_LSN_DISCONTINUITY,
               },
             );
           }

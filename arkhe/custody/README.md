@@ -2,10 +2,30 @@
 
 Este módulo implementa uma primeira aplicação com dados sintéticos do núcleo de evidências Arkhe. Ele reconcilia snapshots de fontes, emite exceções determinísticas, autentica declarações de fontes de fixture e recalcula de forma independente, offline, um relatório fornecido. Não é um custodiante, atestação de reservas, certificação ou implantação em produção.
 
-## Execução a partir da raiz do repositório (PowerShell)
+## Execução a partir da raiz do repositório
+
+### Linux / Unix (`make pipeline-local` e execução direta)
+
+O pipeline canônico local (estágios `1–6` fail-closed) pode ser executado diretamente a partir da raiz do repositório via:
+
+```bash
+make pipeline-local
+```
+
+Para executar o piloto local EVM, a verificação offline e o benchmark individualmente, habilite explicitamente o opt-in fail-closed de seeds de teste (`ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1`; sem essa variável, o runtime rejeita a execução com `LOCAL_TEST_SEEDS_DISABLED`):
+
+```bash
+bash arkhe/run-tests.sh --install-node-dependencies
+ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1 node arkhe/custody/evm-pilot.mjs
+ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS=1 node arkhe/custody/cli.mjs verify arkhe/test-results/custody/package.json arkhe/test-results/custody/trust.json
+node arkhe/custody/benchmark.mjs 1000
+```
+
+### Windows (PowerShell)
 
 ```powershell
 pwsh -NoProfile -File arkhe/run-tests.ps1 -InstallNodeDependencies
+$env:ARKHE_RBB_ALLOW_LOCAL_TEST_SEEDS = "1"
 node arkhe/custody/evm-pilot.mjs
 node arkhe/custody/cli.mjs verify arkhe/test-results/custody/package.json arkhe/test-results/custody/trust.json
 node arkhe/custody/benchmark.mjs 1000
