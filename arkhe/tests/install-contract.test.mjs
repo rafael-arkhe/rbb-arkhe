@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -366,6 +366,143 @@ test('Makefile raiz expõe pipeline de 7 estágios (1–6 + pipeline-local) e ar
     pipReqMatches.length,
     2,
     'arkhe-tests.yml deve travar cache pip em arkhe/python/requirements.txt nos jobs Windows e Linux',
+  );
+});
+
+test('workflows em .github/workflows fixam uses por SHA-40, declaram permissions read-only e mantêm architecture-registry-guard.yml e dora-metrics.yml com concurrency caller- e SHAs sincronizados', () => {
+  const workflowsDir = resolve(REPO_ROOT, '.github/workflows');
+  const workflowFiles = readdirSync(workflowsDir)
+    .filter((file) => file.endsWith('.yml'))
+    .sort();
+
+  assert.ok(
+    workflowFiles.length > 0,
+    'Deve existir ao menos um arquivo .yml em .github/workflows/',
+  );
+
+  for (const file of workflowFiles) {
+    const content = readFileSync(resolve(workflowsDir, file), 'utf8');
+
+    const permissionsBlock = content.match(/^permissions:\s*\n((?:[ \t]+\S[^\n]*\n?)+)/m);
+    assert.ok(
+      permissionsBlock,
+      `${file} deve declarar bloco permissions: no nível raiz do workflow`,
+    );
+
+    const permissionLines = permissionsBlock[1]
+      .split(/\r?\n/)
+      .map((line) => line.replace(/#.*$/, '').trim())
+      .filter(Boolean);
+    assert.ok(
+      permissionLines.includes('contents: read'),
+      `${file} deve declarar permissions: contents: read`,
+    );
+    for (const permLine of permissionLines) {
+      assert.match(
+        permLine,
+        /^[a-z-]+:\s*read$/,
+        `${file} deve manter permissões estritamente somente leitura (encontrado: ${permLine})`,
+      );
+    }
+    assert.doesNotMatch(
+      content,
+      /^\s*(?:permissions:\s*write-all|[a-z-]+:\s*write)\b/m,
+      `${file} não deve declarar permissões de escrita`,
+    );
+
+    const externalUses = [];
+    for (const rawLine of content.split(/\r?\n/)) {
+      const cleanLine = rawLine.replace(/#.*$/, '').trim();
+      const usesMatch = cleanLine.match(/^(?:-\s*)?uses:\s*['"]?([^'"\s]+)['"]?$/);
+      if (!usesMatch) continue;
+      const target = usesMatch[1];
+      if (!target.startsWith('./')) {
+        externalUses.push(target);
+      }
+    }
+
+    assert.ok(
+      externalUses.length > 0,
+      `${file} deve declarar ao menos um uses: externo fixado por SHA-40`,
+    );
+    for (const target of externalUses) {
+      assert.match(
+        target,
+        /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}$/,
+        `${file} deve fixar uses: externo por SHA hexadecimal de 40 caracteres (encontrado: ${target})`,
+      );
+    }
+  }
+
+  const extractCallerConcurrencyGroup = (content, file) => {
+    const concurrencyBlock = content.match(/^concurrency:\s*\n((?:[ \t]+\S[^\n]*\n?)+)/m);
+    assert.ok(concurrencyBlock, `${file} deve declarar bloco concurrency:`);
+    const groupMatch = concurrencyBlock[1].match(/^[ \t]+group:\s*['"]?([^\n'"]+)['"]?\s*$/m);
+    assert.ok(groupMatch, `${file} deve declarar concurrency.group`);
+    const groupValue = groupMatch[1].replace(/#.*$/, '').trim();
+    assert.match(
+      groupValue,
+      /^caller-/,
+      `${file} deve declarar concurrency.group com prefixo caller- (encontrado: ${groupValue})`,
+    );
+    return groupValue;
+  };
+
+  const archGuardContent = readFileSync(
+    resolve(workflowsDir, 'architecture-registry-guard.yml'),
+    'utf8',
+  );
+  extractCallerConcurrencyGroup(archGuardContent, 'architecture-registry-guard.yml');
+  const archUsesMatch = archGuardContent.match(
+    /^[ \t]+uses:\s*rafael-arkhe\/arkhe-chain\/\.github\/workflows\/reusable-architecture-guard\.yml@([0-9a-f]{40})\b/m,
+  );
+  assert.ok(
+    archUsesMatch,
+    'architecture-registry-guard.yml deve fixar reusable-architecture-guard.yml por SHA de 40 caracteres',
+  );
+  const archRegistryRefMatch = archGuardContent.match(
+    /^[ \t]+registry_ref:\s*['"]?([0-9a-f]{40})['"]?\s*(?:#.*)?$/m,
+  );
+  assert.ok(
+    archRegistryRefMatch,
+    'architecture-registry-guard.yml deve declarar with.registry_ref com SHA de 40 caracteres',
+  );
+  assert.equal(
+    archUsesMatch[1],
+    archRegistryRefMatch[1],
+    'architecture-registry-guard.yml deve manter uses: e with.registry_ref sincronizados com o mesmo SHA-40',
+  );
+  assert.notEqual(
+    archUsesMatch[1],
+    'b3596f943b7dd21c582e5008553dad910736fe95',
+    'architecture-registry-guard.yml não pode regredir para o SHA obsoleto b3596f943b7dd21c582e5008553dad910736fe95',
+  );
+
+  const doraContent = readFileSync(resolve(workflowsDir, 'dora-metrics.yml'), 'utf8');
+  extractCallerConcurrencyGroup(doraContent, 'dora-metrics.yml');
+  const doraUsesMatch = doraContent.match(
+    /^[ \t]+uses:\s*rafael-arkhe\/arkhe\/\.github\/workflows\/reusable-dora-metrics\.yml@([0-9a-f]{40})\b/m,
+  );
+  assert.ok(
+    doraUsesMatch,
+    'dora-metrics.yml deve fixar reusable-dora-metrics.yml por SHA de 40 caracteres',
+  );
+  const doraHubRefMatch = doraContent.match(
+    /^[ \t]+hub_ref:\s*['"]?([0-9a-f]{40})['"]?\s*(?:#.*)?$/m,
+  );
+  assert.ok(
+    doraHubRefMatch,
+    'dora-metrics.yml deve declarar with.hub_ref com SHA de 40 caracteres',
+  );
+  assert.equal(
+    doraUsesMatch[1],
+    doraHubRefMatch[1],
+    'dora-metrics.yml deve manter uses: e with.hub_ref sincronizados com o mesmo SHA-40',
+  );
+  assert.notEqual(
+    doraUsesMatch[1],
+    '9dc3988da0b2cde7984c13772c49f4559d088250',
+    'dora-metrics.yml não pode regredir para o SHA obsoleto 9dc3988da0b2cde7984c13772c49f4559d088250',
   );
 });
 

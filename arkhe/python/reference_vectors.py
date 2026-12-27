@@ -1,10 +1,11 @@
 """Independent eth-abi/PyCryptodome/BLAKE3 oracle; fixed public test data only."""
-from pathlib import Path
 import argparse
 import json
+from pathlib import Path
+
+import blake3
 import eth_abi
 from Crypto.Hash import keccak
-import blake3
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = [
@@ -50,9 +51,13 @@ def vectors():
     raw = eth_abi.encode([HEADER_TYPE], [value])
     domain = k(b'AKG:CHECKPOINT:HEADER:v3\0')
     envelope = eth_abi.encode([HEADER_TYPE,'bytes','bytes'], [value, bytes([0x55])*64, bytes([0xaa])*2420])
-    assert len(raw) == 864 and len(envelope) == 3488
-    decoded = eth_abi.decode([HEADER_TYPE,'bytes','bytes'], envelope)
-    assert eth_abi.encode([HEADER_TYPE,'bytes','bytes'], decoded) == envelope
+    if len(raw) != 864:
+        raise ValueError(f'unexpected ABI header length: expected 864, got {len(raw)}')
+    if len(envelope) != 3488:
+        raise ValueError(f'unexpected ABI envelope length: expected 3488, got {len(envelope)}')
+    decoded = eth_abi.decode([HEADER_TYPE, 'bytes', 'bytes'], envelope)
+    if eth_abi.encode([HEADER_TYPE, 'bytes', 'bytes'], decoded) != envelope:
+        raise ValueError('ABI envelope round-trip mismatch')
     serialized = {name: list(v) if isinstance(v,bytes) else v for name,v in header.items()}
     serialized['anchor_chain_id'] = list((1337).to_bytes(32,'big'))
     mmr = [{'count':n, 'root_hex':build_mmr([bytes([i+1])*32 for i in range(n)]).hex()} for n in [1,2,3,5,7,8,9,13]]
@@ -62,12 +67,57 @@ def vectors():
         'envelope_abi_hex':envelope.hex(), 'envelope_commitment_hex':k(envelope).hex(),
         'mmr_profile_digest_hex':profile.hex(), 'mmr':mmr}
 
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
+    obj: dict = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f'duplicate JSON key: {key!r}')
+        obj[key] = value
+    return obj
+
+
+def _reject_non_finite_constant(token: str) -> object:
+    raise ValueError(f'non-finite JSON constant not allowed: {token!r}')
+
+
+def loads_strict_json(raw: str) -> dict:
+    parsed = json.loads(
+        raw,
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_non_finite_constant,
+    )
+    if not isinstance(parsed, dict):
+        raise TypeError(f'expected top-level JSON object, got {type(parsed).__name__}')
+    return parsed
+
+
+def dumps_strict_json(payload: dict) -> str:
+    if not isinstance(payload, dict):
+        raise TypeError(f'expected top-level JSON object, got {type(payload).__name__}')
+    return json.dumps(payload, indent=2, allow_nan=False) + '\n'
+
+
+def verify_fixture_file(path: Path) -> dict:
+    actual = vectors()
+    expected = loads_strict_json(Path(path).read_text(encoding='utf-8'))
+    if expected != actual:
+        raise ValueError('reference vector mismatch')
+    return actual
+
+
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(); parser.add_argument('--write',action='store_true'); args=parser.parse_args()
-    path = ROOT/'fixtures'/'protocol-v3.json'; actual=vectors()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--write', action='store_true')
+    parser.add_argument('--fixture', type=Path, default=ROOT / 'fixtures' / 'protocol-v3.json')
+    args = parser.parse_args()
+    path = args.fixture
     if args.write:
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_text(json.dumps(actual,indent=2)+'\n',encoding='utf-8')
+        actual = vectors()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(dumps_strict_json(actual), encoding='utf-8')
     else:
-        assert json.loads(path.read_text(encoding='utf-8')) == actual, 'reference vector mismatch'
+        try:
+            verify_fixture_file(path)
+        except (ValueError, TypeError) as exc:
+            raise SystemExit(f'FAIL: {exc}') from exc
     print('PASS: independent Python ABI, Keccak and eight MMR reference vectors')

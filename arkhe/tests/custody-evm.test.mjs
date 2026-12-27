@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -18,6 +25,7 @@ import {
   verifyCheckpoint,
 } from "../custody/checkpoint.mjs";
 import {
+  LIMITS,
   makePackage,
   replay,
   signDocument,
@@ -26,8 +34,11 @@ import {
 import { scenario } from "../custody/scenarios.mjs";
 import {
   OutboxStore,
+  OUTBOX_ERROR_CODES,
+  OUTBOX_LIMITS,
   OUTBOX_STATES,
   WalCorruptionError,
+  atomicWriteFile,
 } from "../custody/outbox-store.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -687,6 +698,246 @@ test("outbox_store_open_rejects_mid_wal_corruption_and_lsn_gap", async () => {
         .map((e) => e.source_event_id),
       ["evt-1", "evt-2"],
     );
+  } finally {
+    rmSync(storeDir, { recursive: true, force: true });
+  }
+});
+
+test("outbox_store_rejects_symlink_targets_in_atomic_write_and_wal", async () => {
+  const workDir = mkdtempSync(join(tmpdir(), "arkhe-outbox-symlink-"));
+  try {
+    // 1) atomicWriteFile rejeita symlink ativo e symlink pendente (dangling) sem gravar no alvo.
+    const realFile = join(workDir, "real.txt");
+    writeFileSync(realFile, "original", "utf8");
+    const activeLink = join(workDir, "active-link.txt");
+    symlinkSync(realFile, activeLink);
+    assert.throws(
+      () => atomicWriteFile(activeLink, "overwrite"),
+      new RegExp(OUTBOX_ERROR_CODES.SYMLINK_REJECTED),
+    );
+    assert.equal(readFileSync(realFile, "utf8"), "original");
+
+    const danglingLink = join(workDir, "dangling-link.txt");
+    symlinkSync(join(workDir, "nonexistent.txt"), danglingLink);
+    assert.throws(
+      () => atomicWriteFile(danglingLink, "overwrite"),
+      new RegExp(OUTBOX_ERROR_CODES.SYMLINK_REJECTED),
+    );
+
+    // 2) OutboxStore.open rejeita storeDir symlink.
+    const realStoreDir = join(workDir, "real-store");
+    const store = OutboxStore.open(realStoreDir);
+    await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-sym-1",
+      revision: 0,
+      leafDigest: "0x" + "11".repeat(32),
+      payloadDigest: "0x" + "aa".repeat(32),
+    });
+    const dirLink = join(workDir, "store-dir-link");
+    symlinkSync(realStoreDir, dirLink);
+    assert.throws(
+      () => OutboxStore.open(dirLink),
+      new RegExp(OUTBOX_ERROR_CODES.SYMLINK_REJECTED),
+    );
+
+    // 3) OutboxStore.open e appendWalLine rejeitam wal.ndjson symlink.
+    const walStoreDir = join(workDir, "wal-symlink-store");
+    const walStore = OutboxStore.open(walStoreDir);
+    const outsideWal = join(workDir, "outside-wal.ndjson");
+    writeFileSync(outsideWal, "", "utf8");
+    symlinkSync(outsideWal, walStore.walPath);
+    assert.throws(
+      () => OutboxStore.open(walStoreDir),
+      new RegExp(OUTBOX_ERROR_CODES.SYMLINK_REJECTED),
+    );
+    await assert.rejects(
+      () =>
+        walStore.enqueueEvent({
+          orgId: PILOT_ORG_ID,
+          streamId: PILOT_STREAM_ID,
+          sourceSystem: "sapl-custody",
+          sourceEventId: "evt-sym-wal",
+          revision: 0,
+          leafDigest: "0x" + "22".repeat(32),
+          payloadDigest: "0x" + "bb".repeat(32),
+        }),
+      new RegExp(OUTBOX_ERROR_CODES.SYMLINK_REJECTED),
+    );
+    assert.equal(readFileSync(outsideWal, "utf8"), "");
+    unlinkSync(walStore.walPath);
+
+    // 4) OutboxStore.open rejeita state.json symlink.
+    const stateStoreDir = join(workDir, "state-symlink-store");
+    const stateStore = OutboxStore.open(stateStoreDir);
+    const outsideState = join(workDir, "outside-state.json");
+    writeFileSync(outsideState, "{}", "utf8");
+    symlinkSync(outsideState, stateStore.statePath);
+    assert.throws(
+      () => OutboxStore.open(stateStoreDir),
+      new RegExp(OUTBOX_ERROR_CODES.SYMLINK_REJECTED),
+    );
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("outbox_store_open_rejects_wal_exceeding_size_limit", async () => {
+  assert.equal(OUTBOX_LIMITS.maxWalBytes, LIMITS.file);
+  assert.equal(OUTBOX_LIMITS.maxStateBytes, LIMITS.file);
+  const storeDir = mkdtempSync(join(tmpdir(), "arkhe-outbox-limit-"));
+  try {
+    const store = OutboxStore.open(storeDir);
+    await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-limit-1",
+      revision: 0,
+      leafDigest: "0x" + "11".repeat(32),
+      payloadDigest: "0x" + "aa".repeat(32),
+    });
+    const snapshotBefore = readFileSync(store.statePath, "utf8");
+
+    assert.throws(
+      () => OutboxStore.open(storeDir, { maxWalBytes: 32 }),
+      (err) =>
+        err instanceof WalCorruptionError &&
+        err.reason === OUTBOX_ERROR_CODES.WAL_SIZE_LIMIT_EXCEEDED,
+    );
+    assert.equal(readFileSync(store.statePath, "utf8"), snapshotBefore);
+
+    for (const badLimit of [0, -1, 1.5, Number.NaN, LIMITS.file + 1]) {
+      assert.throws(
+        () => OutboxStore.open(storeDir, { maxWalBytes: badLimit }),
+        new RegExp(OUTBOX_ERROR_CODES.INVALID_LIMIT),
+      );
+    }
+  } finally {
+    rmSync(storeDir, { recursive: true, force: true });
+  }
+});
+
+test("outbox_store_open_rejects_non_monotonic_lsn_and_unknown_wal_fields", async () => {
+  const storeDir = mkdtempSync(join(tmpdir(), "arkhe-outbox-strict-wal-"));
+  try {
+    const store = OutboxStore.open(storeDir);
+    await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-1",
+      revision: 0,
+      leafDigest: "0x" + "11".repeat(32),
+      payloadDigest: "0x" + "aa".repeat(32),
+    });
+    const snapshotAfterLsn1 = readFileSync(store.statePath, "utf8");
+    await store.enqueueEvent({
+      orgId: PILOT_ORG_ID,
+      streamId: PILOT_STREAM_ID,
+      sourceSystem: "sapl-custody",
+      sourceEventId: "evt-2",
+      revision: 0,
+      leafDigest: "0x" + "22".repeat(32),
+      payloadDigest: "0x" + "bb".repeat(32),
+    });
+    const lines = readFileSync(store.walPath, "utf8")
+      .split("\n")
+      .filter((line) => line.trim().length > 0);
+    assert.equal(lines.length, 2);
+
+    // 1) LSN duplicado (1 -> 1) -> falha fail-closed.
+    writeFileSync(store.statePath, snapshotAfterLsn1, "utf8");
+    writeFileSync(
+      store.walPath,
+      [lines[0], lines[0]].join("\n") + "\n",
+      "utf8",
+    );
+    assert.throws(
+      () => OutboxStore.open(storeDir),
+      (err) =>
+        err instanceof WalCorruptionError &&
+        err.reason === OUTBOX_ERROR_CODES.WAL_LSN_DISCONTINUITY &&
+        err.lineNumber === 2,
+    );
+    assert.equal(readFileSync(store.statePath, "utf8"), snapshotAfterLsn1);
+
+    // 2) LSN decrescente (2 -> 1) -> falha fail-closed.
+    writeFileSync(store.statePath, snapshotAfterLsn1, "utf8");
+    writeFileSync(
+      store.walPath,
+      [lines[1], lines[0]].join("\n") + "\n",
+      "utf8",
+    );
+    assert.throws(
+      () => OutboxStore.open(storeDir),
+      (err) =>
+        err instanceof WalCorruptionError &&
+        err.reason === OUTBOX_ERROR_CODES.WAL_LSN_DISCONTINUITY &&
+        err.lineNumber === 2,
+    );
+    assert.equal(readFileSync(store.statePath, "utf8"), snapshotAfterLsn1);
+
+    // 3) Campo desconhecido no topo do registro WAL -> falha fail-closed sem descartar silenciosamente.
+    const parsedLine1 = JSON.parse(lines[0]);
+    const extraTopFieldLine = JSON.stringify({
+      extra: "injected",
+      lsn: parsedLine1.lsn,
+      op: parsedLine1.op,
+      payload: parsedLine1.payload,
+    });
+    writeFileSync(store.statePath, snapshotAfterLsn1, "utf8");
+    writeFileSync(store.walPath, extraTopFieldLine + "\n", "utf8");
+    assert.throws(
+      () => OutboxStore.open(storeDir),
+      (err) =>
+        err instanceof WalCorruptionError &&
+        err.reason === OUTBOX_ERROR_CODES.WAL_UNKNOWN_FIELD &&
+        err.lineNumber === 1,
+    );
+    assert.equal(readFileSync(store.statePath, "utf8"), snapshotAfterLsn1);
+
+    // 4) Operacao WAL desconhecida -> falha fail-closed mesmo quando ja no snapshot.
+    const unknownOpLine = JSON.stringify({
+      lsn: "1",
+      op: "UNKNOWN_OP",
+      payload: {},
+    });
+    writeFileSync(store.statePath, snapshotAfterLsn1, "utf8");
+    writeFileSync(store.walPath, unknownOpLine + "\n", "utf8");
+    assert.throws(
+      () => OutboxStore.open(storeDir),
+      (err) =>
+        err instanceof WalCorruptionError &&
+        err.reason === OUTBOX_ERROR_CODES.WAL_UNKNOWN_OP &&
+        err.lineNumber === 1,
+    );
+    assert.equal(readFileSync(store.statePath, "utf8"), snapshotAfterLsn1);
+
+    // 5) Campo desconhecido dentro de payload -> falha fail-closed.
+    const extraPayloadLine = JSON.stringify({
+      lsn: parsedLine1.lsn,
+      op: parsedLine1.op,
+      payload: {
+        event: parsedLine1.payload.event,
+        extra_field: "tampered",
+        key: parsedLine1.payload.key,
+        org_id: parsedLine1.payload.org_id,
+        stream_id: parsedLine1.payload.stream_id,
+      },
+    });
+    writeFileSync(store.statePath, snapshotAfterLsn1, "utf8");
+    writeFileSync(store.walPath, extraPayloadLine + "\n", "utf8");
+    assert.throws(
+      () => OutboxStore.open(storeDir),
+      (err) =>
+        err instanceof WalCorruptionError &&
+        err.reason === OUTBOX_ERROR_CODES.WAL_UNKNOWN_FIELD &&
+        err.lineNumber === 1,
+    );
+    assert.equal(readFileSync(store.statePath, "utf8"), snapshotAfterLsn1);
   } finally {
     rmSync(storeDir, { recursive: true, force: true });
   }

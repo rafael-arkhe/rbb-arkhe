@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   canonical,
@@ -13,6 +23,12 @@ import {
   signDocument,
 } from "../custody/core.mjs";
 import { scenario } from "../custody/scenarios.mjs";
+import {
+  CLI_ERROR_CODES,
+  CLI_LIMITS,
+  parseGenerateCount,
+} from "../custody/cli.mjs";
+import { OUTBOX_ERROR_CODES } from "../custody/outbox-store.mjs";
 const codes = (input) => reconcile(input).exceptions.map((e) => e.code);
 test("custody: deterministic package and offline replay", () => {
   const p = makePackage(scenario());
@@ -157,4 +173,71 @@ test("custody: cli sem argumentos exibe mensagem de uso em pt-BR", () => {
     res.stderr.trim(),
     "Uso: generate PACOTE QUANTIDADE | trust-fixture CONFIANCA | verify PACOTE CONFIANCA",
   );
+});
+test("custody: cli generate rejeita quantidades invalidas fail-closed", () => {
+  const cliPath = fileURLToPath(new URL("../custody/cli.mjs", import.meta.url));
+  const workDir = mkdtempSync(join(tmpdir(), "arkhe-cli-qty-"));
+  try {
+    const invalidInputs = [
+      "0",
+      "-1",
+      "1.5",
+      "NaN",
+      "Infinity",
+      "1e2",
+      "0x10",
+      "01",
+      "",
+      String(CLI_LIMITS.maxGenerateCount + 1),
+    ];
+    for (const raw of invalidInputs) {
+      assert.throws(
+        () => parseGenerateCount(raw),
+        new RegExp(CLI_ERROR_CODES.INVALID_QUANTITY),
+      );
+      const outPath = join(workDir, "pkg-invalid.json");
+      const res = spawnSync(
+        process.execPath,
+        [cliPath, "generate", outPath, raw],
+        { encoding: "utf8" },
+      );
+      assert.equal(res.status, 1);
+      assert.match(res.stderr, new RegExp(CLI_ERROR_CODES.INVALID_QUANTITY));
+      assert.equal(existsSync(outPath), false);
+    }
+
+    assert.equal(parseGenerateCount("2"), 2);
+    const okPath = join(workDir, "pkg-ok.json");
+    const okRes = spawnSync(
+      process.execPath,
+      [cliPath, "generate", okPath, "2"],
+      { encoding: "utf8" },
+    );
+    assert.equal(okRes.status, 0);
+    const pkg = parseCanonical(readFileSync(okPath));
+    assert.equal(pkg.report.reconciliation, "consistent_in_scope");
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+test("custody: cli generate rejeita alvo symlink fail-closed", () => {
+  const cliPath = fileURLToPath(new URL("../custody/cli.mjs", import.meta.url));
+  const workDir = mkdtempSync(join(tmpdir(), "arkhe-cli-symlink-"));
+  try {
+    const targetFile = join(workDir, "real-target.json");
+    writeFileSync(targetFile, "sentinel", "utf8");
+    const symlinkPath = join(workDir, "link.json");
+    symlinkSync(targetFile, symlinkPath);
+
+    const res = spawnSync(
+      process.execPath,
+      [cliPath, "generate", symlinkPath, "2"],
+      { encoding: "utf8" },
+    );
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, new RegExp(OUTBOX_ERROR_CODES.SYMLINK_REJECTED));
+    assert.equal(readFileSync(targetFile, "utf8"), "sentinel");
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
 });
