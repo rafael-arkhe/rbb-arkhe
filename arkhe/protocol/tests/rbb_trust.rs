@@ -3,6 +3,7 @@ use arkhe_pqc_core::{keygen_ml_dsa_44_from_seed, MlDsa44PrivateKey, PqcError};
 use arkhe_rbb_core::rbb::trust::*;
 use arkhe_rbb_core::rbb::{keccak, mmr, Envelope, Error, Header, MLDSA_CONTEXT};
 use ed25519_dalek::{Signer as _, SigningKey};
+use std::collections::BTreeMap;
 
 fn material(seed: u8) -> (HybridKey, SigningKey, MlDsa44PrivateKey) {
     let ed = SigningKey::from_bytes(&[seed; 32]);
@@ -489,6 +490,102 @@ fn witness_quorum_rejects_same_org_revoked_witness_and_epoch_downgrade() {
     downgraded.min_epoch = 2;
     assert_eq!(
         verify_attested_checkpoint(&e, &k, &a, &v[..3], &downgraded, None),
+        Err(Error::Binding)
+    );
+}
+
+#[test]
+fn witness_policy_wrapper_rejects_same_org_and_revoked_witness() {
+    let (e, k, a, v, t) = fixture();
+    let valid_policy = WitnessPolicy {
+        witnesses: BTreeMap::from([
+            ([10; 32], ([101; 32], None)),
+            ([11; 32], ([102; 32], None)),
+            ([12; 32], ([103; 32], None)),
+            ([13; 32], ([104; 32], None)),
+        ]),
+        min_epoch: 1,
+    };
+
+    // Caso válido: 3 de 4 testemunhas de instituições distintas, sem revogação e época >= min_epoch.
+    let report = verify_attested_checkpoint_with_policy(
+        &e,
+        &k,
+        &a,
+        &v[..3],
+        &t,
+        &valid_policy,
+        Some(1700000200),
+    )
+    .unwrap();
+    assert_eq!(report.fresh, Some(true));
+    assert!(report.coverage_complete);
+    assert_eq!(report.trust_mode, "TRUSTED_ATTESTATION");
+
+    // Rejeita testemunhas pertencentes à mesma organização (viola independência institucional).
+    let mut same_org = valid_policy.clone();
+    same_org.witnesses.insert([11; 32], ([101; 32], None));
+    assert_eq!(
+        verify_attested_checkpoint_with_policy(&e, &k, &a, &v[..3], &t, &same_org, None),
+        Err(Error::Quorum)
+    );
+
+    // Rejeita voto de testemunha pertencente à mesma organização emissora do checkpoint.
+    let mut issuer_org = valid_policy.clone();
+    issuer_org
+        .witnesses
+        .insert([10; 32], (e.header.org_id, None));
+    assert_eq!(
+        verify_attested_checkpoint_with_policy(&e, &k, &a, &v[..3], &t, &issuer_org, None),
+        Err(Error::Binding)
+    );
+
+    // Rejeita quando uma das 3 testemunhas votantes foi revogada em ou antes de assessment.issued_at.
+    let mut revoked = valid_policy.clone();
+    revoked
+        .witnesses
+        .insert([12; 32], ([103; 32], Some(a.issued_at)));
+    assert_eq!(
+        verify_attested_checkpoint_with_policy(&e, &k, &a, &v[..3], &t, &revoked, None),
+        Err(Error::Quorum)
+    );
+
+    // Com os 4 votos presentes, a testemunha revogada não conta, mas as 3 restantes válidas formam quórum.
+    assert!(
+        verify_attested_checkpoint_with_policy(&e, &k, &a, &v[..4], &t, &revoked, None).is_ok()
+    );
+
+    // Revogação estritamente posterior a assessment.issued_at não invalida atestação histórica.
+    let mut revoked_later = valid_policy.clone();
+    revoked_later
+        .witnesses
+        .insert([12; 32], ([103; 32], Some(a.issued_at + 1)));
+    assert!(
+        verify_attested_checkpoint_with_policy(&e, &k, &a, &v[..3], &t, &revoked_later, None)
+            .is_ok()
+    );
+
+    // Rejeita rollback de época (trust.epoch < policy.min_epoch).
+    let mut rollback = valid_policy.clone();
+    rollback.min_epoch = t.epoch + 1;
+    assert_eq!(
+        verify_attested_checkpoint_with_policy(&e, &k, &a, &v[..3], &t, &rollback, None),
+        Err(Error::Binding)
+    );
+
+    // Fail-closed: testemunha confiada sem entrada na política externa é rejeitada.
+    let mut missing_witness = valid_policy.clone();
+    missing_witness.witnesses.remove(&[13; 32]);
+    assert_eq!(
+        verify_attested_checkpoint_with_policy(&e, &k, &a, &v[..3], &t, &missing_witness, None),
+        Err(Error::Quorum)
+    );
+
+    // Fail-closed: org_id zerado na política externa é rejeitado.
+    let mut zero_org = valid_policy;
+    zero_org.witnesses.insert([10; 32], ([0; 32], None));
+    assert_eq!(
+        verify_attested_checkpoint_with_policy(&e, &k, &a, &v[..3], &t, &zero_org, None),
         Err(Error::Binding)
     );
 }

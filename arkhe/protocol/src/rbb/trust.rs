@@ -4,7 +4,7 @@ use super::{keccak, Envelope, Error, MLDSA_CONTEXT};
 use arkhe_pqc_core::{verify_ml_dsa_44, ML_DSA_44_PK_LEN, ML_DSA_44_SIG_LEN};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub const ATTEST_CONTEXT: &[u8] = b"ARKHE_RBB_ATTEST_V1";
 pub const MAX_FIPS204_CONTEXT_LEN: usize = arkhe_pqc_core::MAX_FIPS204_CONTEXT_LEN;
@@ -462,4 +462,77 @@ pub fn verify_attested_checkpoint(
             && assessment.expected_events == assessment.present_events,
         trust_mode: "TRUSTED_ATTESTATION",
     })
+}
+
+/// Política externa de independência institucional, revogação de testemunhas e
+/// proteção anti-rollback de época, mantendo `Trust` e `Witness` retrocompatíveis.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WitnessPolicy {
+    /// Mapa externo `witness_id -> (org_id, revoked_at)` para cada testemunha confiada.
+    pub witnesses: BTreeMap<[u8; 32], ([u8; 32], Option<u64>)>,
+    /// Menor época de `Trust` aceita localmente (impede rollback de configuração).
+    pub min_epoch: u64,
+}
+
+/// Verifica checkpoint atestado aplicando política externa de independência institucional,
+/// revogação de testemunhas e época mínima (anti-rollback), delegando à verificação
+/// híbrida existente em `verify_attested_checkpoint`.
+pub fn verify_attested_checkpoint_with_policy(
+    env: &Envelope,
+    keyset: &Keyset,
+    assessment: &Assessment,
+    votes: &[Vote],
+    trust: &Trust,
+    policy: &WitnessPolicy,
+    now: Option<u64>,
+) -> Result<CheckpointReport, Error> {
+    trust.validate()?;
+    if trust.epoch < policy.min_epoch || assessment.epoch < policy.min_epoch {
+        return Err(Error::Binding);
+    }
+    if votes.len() > 4 {
+        return Err(Error::Quorum);
+    }
+
+    let mut trust_orgs = HashSet::new();
+    for witness in &trust.witnesses {
+        let (org_id, _) = policy.witnesses.get(&witness.id).ok_or(Error::Quorum)?;
+        if *org_id == [0; 32] {
+            return Err(Error::Binding);
+        }
+        if !trust_orgs.insert(*org_id) {
+            return Err(Error::Quorum);
+        }
+    }
+
+    let mut seen_witnesses = HashSet::new();
+    let mut seen_orgs = HashSet::new();
+    let mut eligible_votes = Vec::with_capacity(votes.len());
+    for vote in votes {
+        if !seen_witnesses.insert(vote.witness_id) {
+            return Err(Error::Quorum);
+        }
+        if !trust.witnesses.iter().any(|w| w.id == vote.witness_id) {
+            return Err(Error::Quorum);
+        }
+        let (org_id, revoked_at) = policy
+            .witnesses
+            .get(&vote.witness_id)
+            .ok_or(Error::Quorum)?;
+        if *org_id == [0; 32] || *org_id == env.header.org_id {
+            return Err(Error::Binding);
+        }
+        if revoked_at.is_some_and(|t| assessment.issued_at >= t) {
+            continue;
+        }
+        if !seen_orgs.insert(*org_id) {
+            return Err(Error::Quorum);
+        }
+        eligible_votes.push(vote.clone());
+    }
+    if eligible_votes.len() < 3 {
+        return Err(Error::Quorum);
+    }
+
+    verify_attested_checkpoint(env, keyset, assessment, &eligible_votes, trust, now)
 }
