@@ -13,6 +13,15 @@ export const VADE_MECUM_CONTRACT = Object.freeze({
     { file: 'README.md', expectedLink: 'arkhe/docs/VADE-MECUM-TECNICO.md' },
     { file: 'arkhe/README.md', expectedLink: 'docs/VADE-MECUM-TECNICO.md' },
   ]),
+  requiredWitnessPolicyTokens: Object.freeze([
+    'WitnessPolicy',
+    'verify_attested_checkpoint_with_policy',
+  ]),
+  requiredWitnessPolicyDocs: Object.freeze([
+    'README.md',
+    'arkhe/README.md',
+    'arkhe/docs/VADE-MECUM-TECNICO.md',
+  ]),
   requiredSections: Object.freeze([
     {
       id: 'protocolo-arkhe-evidence-3',
@@ -228,6 +237,13 @@ export function validateVadeMecumDocument(
     errors.push('Documento não apresenta vocabulário técnico esperado em pt-BR.');
   }
 
+  // 6. Sincronização obrigatória da política externa de testemunhas (WitnessPolicy)
+  for (const token of VADE_MECUM_CONTRACT.requiredWitnessPolicyTokens) {
+    if (!content.includes(token)) {
+      errors.push(`Símbolo obrigatório de política de testemunhas ausente no Vade Mecum: '${token}'.`);
+    }
+  }
+
   return { ok: errors.length === 0, errors, citedMakeTargets: [...citedMakeTargets].sort() };
 }
 
@@ -238,7 +254,7 @@ function buildMinimalValidVadeMecum() {
     'Compêndio de referência técnica em português do Brasil para evidências, custódia, contratos, verificação e governança do repositório.',
     '',
     '## 1. Protocolo `arkhe-evidence/3`',
-    'Ver [header.rs](../protocol/src/rbb/header.rs) e `arkhe/protocol/Cargo.toml`.',
+    'Ver [header.rs](../protocol/src/rbb/header.rs), `arkhe/protocol/Cargo.toml`, `WitnessPolicy` e `verify_attested_checkpoint_with_policy`.',
     '',
     '## 2. Custódia',
     'Ver [cli.mjs](../custody/cli.mjs) e `arkhe/custody/outbox-store.mjs`.',
@@ -286,6 +302,16 @@ test('validador fail-closed rejeita termos pt-PT proibidos pelo glossário canô
   assert.ok(result.errors.some((err) => err.includes('Termo pt-PT proibido')));
 });
 
+test('validador fail-closed rejeita ausência de sincronização de WitnessPolicy', () => {
+  const broken = buildMinimalValidVadeMecum()
+    .replace('WitnessPolicy', 'PoliticaGenerica')
+    .replace('verify_attested_checkpoint_with_policy', 'verify_checkpoint');
+  const result = validateVadeMecumDocument(broken);
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((err) => err.includes('WitnessPolicy')));
+  assert.ok(result.errors.some((err) => err.includes('verify_attested_checkpoint_with_policy')));
+});
+
 test('Vade Mecum Técnico em arkhe/docs/VADE-MECUM-TECNICO.md atende integralmente ao contrato fail-closed', () => {
   const docAbsPath = resolve(REPO_ROOT, VADE_MECUM_CONTRACT.documentPath);
   assert.ok(
@@ -315,5 +341,15 @@ test('Vade Mecum Técnico em arkhe/docs/VADE-MECUM-TECNICO.md atende integralmen
       pointerContent.includes(pointer.expectedLink),
       `${pointer.file} deve apontar para o compêndio único (${pointer.expectedLink})`,
     );
+  }
+
+  for (const docRelPath of VADE_MECUM_CONTRACT.requiredWitnessPolicyDocs) {
+    const docContent = readFileSync(resolve(REPO_ROOT, docRelPath), 'utf8');
+    for (const token of VADE_MECUM_CONTRACT.requiredWitnessPolicyTokens) {
+      assert.ok(
+        docContent.includes(token),
+        `${docRelPath} deve documentar '${token}' de forma sincronizada com arkhe/protocol/src/rbb/trust.rs`,
+      );
+    }
   }
 });
