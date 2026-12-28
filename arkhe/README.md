@@ -1,17 +1,27 @@
 # Arkhe — camada experimental de evidências para a RBB
 
-Núcleo autocontido do candidato `arkhe-evidence/3`, revisão 2: cabeçalho ABI, envelope híbrido Ed25519 + ML-DSA-44, MMR BLAKE3, verificação offline de atestação 3/4 com política externa `WitnessPolicy` (`verify_attested_checkpoint_with_policy`) e contrato experimental de ancoragem.
+Este diretório reúne, em um único módulo autocontido, o protótipo executável do Arkhe para gerar, empacotar e conferir recibos criptográficos de evidências sobre a Rede Blockchain Brasil (RBB). Ele permite testar localmente o protocolo de verificação offline, o contrato de ancoragem em EVM e o piloto sintético de custódia sem depender de serviços externos.
 
-O código reside em `arkhe/` e usa sua própria crate, lockfiles e testes. Não requer o workspace original `D:\arkhe`, não altera o consenso da rede e não pressupõe precompile PQ disponível na RBB.
+Núcleo autocontido do candidato `arkhe-evidence/3`, revisão 2: cabeçalho ABI, envelope híbrido Ed25519 + ML-DSA-44, MMR BLAKE3, verificação offline de atestação 3/4 e contrato experimental de ancoragem.
+
+O código reside em `arkhe/` e usa sua própria crate, lockfiles e testes. Não requer o monorepo externo, não altera o consenso da rede e não pressupõe precompile PQ disponível na RBB.
 
 | Diretório | Conteúdo |
 |---|---|
-| `protocol/` | Crate `arkhe-rbb-core`, testes adversariais e assinador de fixture |
+| `protocol/` | Crate `arkhe-rbb-core` (incluindo `WitnessPolicy` e `verify_attested_checkpoint_with_policy`), testes adversariais (`rbb_trust.rs`) e assinador de fixture |
 | `contracts/` | Anchor Solidity e registro **exclusivamente de teste** |
 | `fixtures/` | Vetores públicos de ABI/Keccak/MMR |
 | `python/` | Oráculo independente e dependências fixadas |
 | `tests/` | Compilação Solidity e execução em EVM local |
 | `docs/` | Revisão, especificação, arquitetura e limites da execução |
+
+### Política de testemunhas na verificação offline (`protocol/`)
+
+Em [`protocol/src/rbb/trust.rs`](protocol/src/rbb/trust.rs) (`arkhe/protocol/src/rbb/trust.rs:470-537`), a API pública `WitnessPolicy` e `verify_attested_checkpoint_with_policy` aplica controles *fail-closed* sobre a verificação híbrida de checkpoints atestados (cobertos pela suíte [`protocol/tests/rbb_trust.rs`](protocol/tests/rbb_trust.rs)):
+
+- **Separação institucional:** exige que as testemunhas pertençam a organizações distintas (`org_id` não zerado e único entre si) e impede que uma testemunha da mesma organização emissora do checkpoint forme quórum.
+- **Revogação de testemunha:** desconsidera votos de testemunhas revogadas em ou antes de `assessment.issued_at`, exigindo pelo menos 3 testemunhas válidas e ativas para formar quórum (sem invalidar atestações históricas anteriores à revogação).
+- **Proteção anti-downgrade de época (*fail-closed*):** rejeita qualquer configuração `Trust` ou avaliação `Assessment` cuja época seja inferior a `policy.min_epoch`, além de recusar testemunhas ausentes na política externa.
 
 ## Executar a partir de um checkout deste repositório
 

@@ -353,3 +353,74 @@ test('Vade Mecum Técnico em arkhe/docs/VADE-MECUM-TECNICO.md atende integralmen
     }
   }
 });
+
+function validateRelativeMarkdownLinks(content, docRelPath, repoRoot = REPO_ROOT) {
+  const errors = [];
+  const docAbsPath = resolve(repoRoot, docRelPath);
+  const docDir = dirname(docAbsPath);
+  const proseWithoutFences = stripFencedCodeBlocks(content);
+  const linkRegex = /(?<!!)\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+
+  for (const match of proseWithoutFences.matchAll(linkRegex)) {
+    const rawTarget = match[1].trim();
+    if (
+      rawTarget.startsWith('http://') ||
+      rawTarget.startsWith('https://') ||
+      rawTarget.startsWith('mailto:') ||
+      rawTarget.startsWith('#')
+    ) {
+      continue;
+    }
+    const [filePart] = rawTarget.split('#');
+    if (!filePart) continue;
+    const resolvedPath = resolve(docDir, decodeURIComponent(filePart));
+    const relFromRoot = relative(repoRoot, resolvedPath).replace(/\\/g, '/');
+    if (relFromRoot.startsWith('..')) {
+      errors.push(`Link relativo escapa da raiz do repositório em ${docRelPath}: ${rawTarget}`);
+      continue;
+    }
+    if (!existsSync(resolvedPath)) {
+      errors.push(
+        `Link relativo quebrado em ${docRelPath} (destino inexistente): ${rawTarget} -> ${relFromRoot}`,
+      );
+    }
+  }
+
+  return errors;
+}
+
+test('arkhe/README.md e Vade Mecum Técnico sincronizam WitnessPolicy, verify_attested_checkpoint_with_policy e links relativos', () => {
+  const arkheReadmePath = 'arkhe/README.md';
+  const arkheReadme = readFileSync(resolve(REPO_ROOT, arkheReadmePath), 'utf8');
+  const vadeMecum = readFileSync(resolve(REPO_ROOT, VADE_MECUM_CONTRACT.documentPath), 'utf8');
+
+  assert.equal(
+    arkheReadme.includes('D:\\arkhe'),
+    false,
+    'arkhe/README.md não deve conter referência ao caminho local Windows D:\\arkhe',
+  );
+
+  for (const symbol of ['WitnessPolicy', 'verify_attested_checkpoint_with_policy']) {
+    assert.ok(
+      arkheReadme.includes(symbol),
+      `arkhe/README.md deve documentar ${symbol}`,
+    );
+    assert.ok(
+      vadeMecum.includes(symbol),
+      `arkhe/docs/VADE-MECUM-TECNICO.md deve documentar ${symbol}`,
+    );
+  }
+
+  assert.ok(
+    vadeMecum.includes('arkhe/protocol/tests/rbb_trust.rs'),
+    'arkhe/docs/VADE-MECUM-TECNICO.md deve referenciar a suíte arkhe/protocol/tests/rbb_trust.rs',
+  );
+
+  const readmeLinkErrors = validateRelativeMarkdownLinks(arkheReadme, arkheReadmePath);
+  assert.deepEqual(
+    readmeLinkErrors,
+    [],
+    `Links relativos quebrados em ${arkheReadmePath}:\n- ${readmeLinkErrors.join('\n- ')}`,
+  );
+});
+
