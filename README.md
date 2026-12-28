@@ -187,6 +187,8 @@ O verificador offline exige que o **contexto de confiança** (chaves públicas, 
 
 O modo implementado atualmente na biblioteca é **`TRUSTED_ATTESTATION`**, que exige quórum mínimo de **3 entre 4 testemunhas distintas** configuradas pelo host, todas com assinaturas híbridas válidas. Este repositório não opera um serviço real de testemunhas.
 
+Para reforçar essa conferência de forma *fail-closed*, a política externa de testemunhas (`WitnessPolicy`, aplicada por `verify_attested_checkpoint_with_policy` em [`arkhe/protocol/src/rbb/trust.rs`](arkhe/protocol/src/rbb/trust.rs)) impede que testemunhas já revogadas, pertencentes à mesma instituição (entre si ou ao próprio órgão emissor do checkpoint) ou vinculadas a configurações de épocas antigas (*downgrade* de época) sejam aceitas para validar um checkpoint.
+
 | Propriedade | O que precisa ser conferido | Limite da conclusão |
 |---|---|---|
 | **Integridade do conteúdo** | Hashes e compromissos definidos pelo perfil | Não determina se o fato declarado realmente ocorreu |

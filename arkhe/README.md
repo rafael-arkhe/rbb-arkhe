@@ -1,6 +1,6 @@
 # Arkhe — camada experimental de evidências para a RBB
 
-Núcleo autocontido do candidato `arkhe-evidence/3`, revisão 2: cabeçalho ABI, envelope híbrido Ed25519 + ML-DSA-44, MMR BLAKE3, verificação offline de atestação 3/4 e contrato experimental de ancoragem.
+Núcleo autocontido do candidato `arkhe-evidence/3`, revisão 2: cabeçalho ABI, envelope híbrido Ed25519 + ML-DSA-44, MMR BLAKE3, verificação offline de atestação 3/4 com política externa `WitnessPolicy` (`verify_attested_checkpoint_with_policy`) e contrato experimental de ancoragem.
 
 O código reside em `arkhe/` e usa sua própria crate, lockfiles e testes. Não requer o workspace original `D:\arkhe`, não altera o consenso da rede e não pressupõe precompile PQ disponível na RBB.
 
@@ -40,7 +40,7 @@ A CI usa Node 22 e npm 10.9.9, identificado também por `packageManager`. O lock
 
 [Vade Mecum Técnico](docs/VADE-MECUM-TECNICO.md), [resultados e alcance](docs/EXECUCAO.md), [arquitetura v0.2](docs/ARKHE-RBB-ARQUITETURA-v0.2.md), [especificação](docs/ARKHE-RBB-ESPECIFICACAO-TECNICA-v0.2.md) e [revisão de segurança](docs/ARKHE-RBB-REVISAO-SEGURANCA-2026-10-28.md).
 
-O anchor registra autorização/compromissos e não valida ML-DSA na EVM. `RegistryFixture.sol` tem setters públicos e **não deve ser implantado como registro institucional**. Administração governada, registro completo, persistência PostgreSQL/outbox, HSM, testemunhas operacionais e integrações reais SAPL/Fabric/RBB permanecem pendentes. Trust context é entrada independente do host; não pode ser aceito do próprio pacote avaliado. O exemplo de assinatura tem seeds públicas de teste.
+O anchor registra autorização/compromissos e não valida ML-DSA na EVM. `RegistryFixture.sol` tem setters públicos e **não deve ser implantado como registro institucional**. Administração governada, registro completo, persistência PostgreSQL/outbox, HSM, testemunhas operacionais e integrações reais SAPL/Fabric/RBB permanecem pendentes. O contexto de confiança (`Trust`) e a política externa de testemunhas (`WitnessPolicy` / `verify_attested_checkpoint_with_policy`, em [`protocol/src/rbb/trust.rs`](protocol/src/rbb/trust.rs) e cobertos por `witness_policy_wrapper_rejects_same_org_and_revoked_witness` em [`protocol/tests/rbb_trust.rs`](protocol/tests/rbb_trust.rs)) são entradas independentes do host e nunca podem ser aceitas do próprio pacote avaliado; essa política impõe *fail-closed* separação institucional entre testemunhas e o órgão emissor, exclusão de testemunhas revogadas e proteção anti-downgrade de época (`min_epoch`). O exemplo de assinatura tem seeds públicas de teste.
 
 O código deste módulo mantém seus avisos de licença; a licença e os documentos herdados do repositório RBB permanecem na raiz. [Proveniência da portabilidade](PROVENANCE.json) identifica os arquivos de origem e as adaptações locais.
 
