@@ -506,3 +506,42 @@ test('workflows em .github/workflows fixam uses por SHA-40, declaram permissions
   );
 });
 
+const DORA_USES_RE =
+  /^[ \t]+uses:\s*rafael-arkhe\/arkhe\/\.github\/workflows\/reusable-dora-metrics\.yml@([0-9a-f]{40})\b/m;
+const DORA_HUB_REF_RE = /^[ \t]+hub_ref:\s*['"]?([0-9a-f]{40})['"]?\s*(?:#.*)?$/m;
+const DENYLIST_DORA_SHAS = new Set([
+  '9dc3988da0b2cde7984c13772c49f4559d088250',
+  'da5bb1e39158a8cec5cb6ea2aff2dd05344d6c49',
+]);
+
+test('test_dora_workflow_pin_matches_hub_ref_and_excludes_buggy_revision', () => {
+  const workflowPath = resolve(REPO_ROOT, '.github/workflows/dora-metrics.yml');
+  assert.ok(existsSync(workflowPath), `Workflow ausente: ${workflowPath}`);
+  const content = readFileSync(workflowPath, 'utf8');
+
+  const usesMatch = content.match(DORA_USES_RE);
+  assert.ok(
+    usesMatch,
+    'dora-metrics.yml deve fixar reusable-dora-metrics.yml por SHA hexadecimal completo de 40 caracteres',
+  );
+  const hubRefMatch = content.match(DORA_HUB_REF_RE);
+  assert.ok(
+    hubRefMatch,
+    'dora-metrics.yml deve declarar with.hub_ref com SHA hexadecimal completo de 40 caracteres',
+  );
+
+  const usesSha = usesMatch[1];
+  const hubRefSha = hubRefMatch[1];
+  assert.equal(
+    usesSha,
+    hubRefSha,
+    `Drift detectado em dora-metrics.yml: uses@${usesSha} != hub_ref=${hubRefSha}`,
+  );
+  assert.equal(
+    DENYLIST_DORA_SHAS.has(usesSha),
+    false,
+    `dora-metrics.yml referencia SHA DORA obsoleto com viés multi-workflow: ${usesSha}`,
+  );
+});
+
+
