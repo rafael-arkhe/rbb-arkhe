@@ -84,7 +84,7 @@
       "source": "integration/arkhe-rbb/python/requirements.txt",
       "destination": "arkhe/python/requirements.txt",
       "source_sha256": "f5bc42b12863276b4b4afe834829d79ac11b04a0d7172439d503a6f8b6ac57bf",
-      "adapted": false
+      "adapted": true
     },
     {
       "source": "integration/arkhe-rbb/tests/evm.test.mjs",
